@@ -23,12 +23,13 @@ const ROOM_PREFIX = 'frostspire-arena-';
 
 const PEER_CONFIG = {
   config: {
-    iceCandidatePoolSize: 4,
+    iceCandidatePoolSize: 8,
+    iceTransportPolicy: 'all' as RTCIceTransportPolicy,
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
       {
-        urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+        urls: 'turn:openrelay.metered.ca:80',
         username: 'openrelayproject',
         credential: 'openrelayproject',
       },
@@ -50,6 +51,8 @@ export class PeerJsAdapter implements GameNetworkAdapter {
   private statusHandler: ((status: NetworkStatus, message: string) => void) | null = null;
   private _role: NetworkRole = 'local';
   private connectTimer: number | null = null;
+  private statusTickTimer: number | null = null;
+  private connectStartMs = 0;
   private readonly onVisibility = (): void => {
     this.send({ type: 'bg', hidden: document.hidden });
   };
@@ -70,6 +73,10 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     if (this.connectTimer !== null) {
       window.clearTimeout(this.connectTimer);
       this.connectTimer = null;
+    }
+    if (this.statusTickTimer !== null) {
+      window.clearInterval(this.statusTickTimer);
+      this.statusTickTimer = null;
     }
   }
 
@@ -129,16 +136,24 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     this.peer = peer;
     document.addEventListener('visibilitychange', this.onVisibility);
 
+    this.connectStartMs = Date.now();
+    this.statusTickTimer = window.setInterval(() => {
+      if (this.conn?.open) return;
+      const secs = Math.round((Date.now() - this.connectStartMs) / 1000);
+      this.emitStatus('connecting', `Connecting to ${clean}… (${secs}s)`);
+    }, 1000);
+
     this.connectTimer = window.setTimeout(() => {
       if (!this.conn?.open) {
-        this.emitStatus('not-found', `Timed out reaching ${clean}. Make sure host tab is open & code matches.`);
+        this.emitStatus('not-found', `Timed out reaching ${clean} (18s). Check code or try same Wi-Fi/hotspot.`);
         this.dispose();
       }
-    }, 25000);
+    }, 18000);
 
     peer.on('open', () => {
-      this.emitStatus('connecting', `Dialing room ${clean}… (Keep both tabs open)`);
-      const conn = peer.connect(targetId, { reliable: true });
+      const secs = ((Date.now() - this.connectStartMs) / 1000).toFixed(1);
+      this.emitStatus('connecting', `Signaling ready (${secs}s) — dialing ${clean}…`);
+      const conn = peer.connect(targetId, { reliable: true, serialization: 'json' });
       this.conn = conn;
       this.wireConnection(conn);
     });
