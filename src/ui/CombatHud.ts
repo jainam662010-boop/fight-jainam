@@ -14,7 +14,10 @@ export class CombatHud {
   private readonly p2Stam: HTMLDivElement;
   private readonly p2Banner: HTMLDivElement;
   private readonly p2HpText: HTMLSpanElement;
+  private readonly p1Name: HTMLSpanElement;
+  private readonly p2Name: HTMLSpanElement;
   private readonly resetBtn: HTMLButtonElement;
+  private localPlayer: 'p1' | 'p2' = 'p1';
 
   constructor(parent: HTMLElement, onReset: () => void) {
     this.root = document.createElement('div');
@@ -22,7 +25,7 @@ export class CombatHud {
     this.root.innerHTML = `
       <div class="chud-card chud-card--p1">
         <div class="chud-row">
-          <span>PALADIN</span><span data-p1-hp-text>100</span>
+          <span data-left-name>PALADIN (YOU)</span><span data-p1-hp-text>100</span>
         </div>
         <div class="chud-bar"><div data-p1-hp class="chud-fill chud-fill--p1"></div></div>
         <div class="chud-stam"><div data-p1-stam class="chud-sfill chud-sfill--p1"></div></div>
@@ -33,7 +36,7 @@ export class CombatHud {
 
       <div class="chud-card chud-card--p2">
         <div class="chud-row">
-          <span data-p2-hp-text>100</span><span>BRUTE</span>
+          <span data-p2-hp-text>100</span><span data-right-name>BRUTE (FOE)</span>
         </div>
         <div class="chud-bar"><div data-p2-hp class="chud-fill chud-fill--p2"></div></div>
         <div class="chud-stam"><div data-p2-stam class="chud-sfill chud-sfill--p2"></div></div>
@@ -49,22 +52,39 @@ export class CombatHud {
     this.p2Stam = this.root.querySelector('[data-p2-stam]')!;
     this.p2Banner = this.root.querySelector('[data-p2-banner]')!;
     this.p2HpText = this.root.querySelector('[data-p2-hp-text]')!;
+    this.p1Name = this.root.querySelector('[data-left-name]')!;
+    this.p2Name = this.root.querySelector('[data-right-name]')!;
     this.resetBtn = this.root.querySelector('[data-reset-match]')!;
     this.resetBtn.addEventListener('click', onReset);
 
     parent.appendChild(this.root);
   }
 
-  update(p1: FighterStats, p2: FighterStats): void {
-    this.p1Hp.style.width = `${Math.max(0, (p1.hp / p1.maxHp) * 100)}%`;
-    this.p1Stam.style.width = `${Math.max(0, (p1.stamina / p1.maxStamina) * 100)}%`;
-    this.p1HpText.textContent = String(Math.round(p1.hp));
-    this.p1Banner.textContent = p1.statusText || (p1.guarding ? 'GUARDING' : '');
+  /** Always show the local player in the BLUE left box ("YOU") and opponent in the RED right box ("FOE"). */
+  setLocalPlayer(side: 'p1' | 'p2'): void {
+    this.localPlayer = side;
+    if (side === 'p1') {
+      this.p1Name.textContent = 'PALADIN (YOU)';
+      this.p2Name.textContent = 'BRUTE (FOE)';
+    } else {
+      this.p1Name.textContent = 'BRUTE (YOU)';
+      this.p2Name.textContent = 'PALADIN (FOE)';
+    }
+  }
 
-    this.p2Hp.style.width = `${Math.max(0, (p2.hp / p2.maxHp) * 100)}%`;
-    this.p2Stam.style.width = `${Math.max(0, (p2.stamina / p2.maxStamina) * 100)}%`;
-    this.p2HpText.textContent = String(Math.round(p2.hp));
-    this.p2Banner.textContent = p2.statusText;
+  update(p1: FighterStats, p2: FighterStats): void {
+    const me = this.localPlayer === 'p1' ? p1 : p2;
+    const foe = this.localPlayer === 'p1' ? p2 : p1;
+
+    this.p1Hp.style.width = `${Math.max(0, (me.hp / me.maxHp) * 100)}%`;
+    this.p1Stam.style.width = `${Math.max(0, (me.stamina / me.maxStamina) * 100)}%`;
+    this.p1HpText.textContent = String(Math.round(me.hp));
+    this.p1Banner.textContent = me.statusText || (me.guarding ? 'GUARDING' : '');
+
+    this.p2Hp.style.width = `${Math.max(0, (foe.hp / foe.maxHp) * 100)}%`;
+    this.p2Stam.style.width = `${Math.max(0, (foe.stamina / foe.maxStamina) * 100)}%`;
+    this.p2HpText.textContent = String(Math.round(foe.hp));
+    this.p2Banner.textContent = foe.statusText || (foe.guarding ? 'GUARDING' : '');
   }
 
   dispose(): void {

@@ -197,6 +197,7 @@ export class ArenaApp {
       onSelectFighter: (fighter) => {
         this.stageChars.setActiveCharacter(fighter);
         this.smartCamera.setLocalSide(fighter);
+        this.combatHud.setLocalPlayer(fighter);
         this.smartCamera.reset();
         this.input.setCameraYaw(this.smartCamera.baseYaw);
         const rig = fighter === 'p1' ? this.stageChars.p1 : this.stageChars.p2;
@@ -222,11 +223,13 @@ export class ArenaApp {
       onRematch: () => this.resetMatch(),
       onCreateRoom: (code) => {
         this.smartCamera.setLocalSide('p1');
+        this.combatHud.setLocalPlayer('p1');
         this.input.setCameraYaw(this.smartCamera.baseYaw);
         this.network.host(code);
       },
       onJoinRoom: (code) => {
         this.smartCamera.setLocalSide('p2');
+        this.combatHud.setLocalPlayer('p2');
         this.input.setCameraYaw(this.smartCamera.baseYaw);
         this.network.join(code);
       },
