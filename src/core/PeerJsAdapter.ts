@@ -23,16 +23,9 @@ const ROOM_PREFIX = 'frostspire-arena-';
 
 const PEER_CONFIG = {
   config: {
-    iceCandidatePoolSize: 8,
-    iceTransportPolicy: 'all' as RTCIceTransportPolicy,
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
-      {
-        urls: 'turn:openrelay.metered.ca:80',
-        username: 'openrelayproject',
-        credential: 'openrelayproject',
-      },
     ],
   },
 };
@@ -153,7 +146,7 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     peer.on('open', () => {
       const secs = ((Date.now() - this.connectStartMs) / 1000).toFixed(1);
       this.emitStatus('connecting', `Signaling ready (${secs}s) — dialing ${clean}…`);
-      const conn = peer.connect(targetId, { reliable: true, serialization: 'json' });
+      const conn = peer.connect(targetId, { reliable: true });
       this.conn = conn;
       this.wireConnection(conn);
     });
