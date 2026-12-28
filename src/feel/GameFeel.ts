@@ -1,4 +1,5 @@
 import {
+  AdditiveBlending,
   BufferAttribute,
   BufferGeometry,
   PerspectiveCamera,
@@ -65,49 +66,126 @@ export class CameraFeel {
   }
 }
 
-/** Lightweight particle burst pool (snow chips, parry sparks, earthshatter debris). */
+/**
+ * Zero-allocation, mobile-friendly pooled particle system (single GPU Points buffer).
+ * Reuses fixed slots across sparks, snow/rock debris, crimson embers, and footstep dust
+ * so phones never stutter from BufferGeometry/Material GC spikes.
+ */
 export class Bursts {
-  private live: { pts: Points; vel: Float32Array; age: number; life: number; g: number }[] = [];
-  constructor(private readonly scene: Scene) {}
+  private readonly max = 320;
+  private cursor = 0;
+  private readonly pos: Float32Array;
+  private readonly col: Float32Array;
+  private readonly vel: Float32Array;
+  private readonly age: Float32Array;
+  private readonly life: Float32Array;
+  private readonly grav: Float32Array;
+  private readonly baseR: Float32Array;
+  private readonly baseG: Float32Array;
+  private readonly baseB: Float32Array;
+  private readonly posAttr: BufferAttribute;
+  private readonly colAttr: BufferAttribute;
+  private readonly points: Points;
 
-  spawn(at: Vector3, color: number, count = 24, speed = 3.2, size = 0.09, life = 0.48, gravity = 9): void {
-    const pos = new Float32Array(count * 3);
-    const vel = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const v = speed * (0.4 + Math.random() * 0.6);
-      pos.set([at.x, at.y, at.z], i * 3);
-      vel.set([Math.cos(a) * v, Math.random() * v * 0.85, Math.sin(a) * v], i * 3);
+  constructor(private scene: Scene) {
+    this.pos = new Float32Array(this.max * 3);
+    this.col = new Float32Array(this.max * 3);
+    this.vel = new Float32Array(this.max * 3);
+    this.age = new Float32Array(this.max);
+    this.life = new Float32Array(this.max);
+    this.grav = new Float32Array(this.max);
+    this.baseR = new Float32Array(this.max);
+    this.baseG = new Float32Array(this.max);
+    this.baseB = new Float32Array(this.max);
+
+    for (let i = 0; i < this.max; i += 1) {
+      this.pos[i * 3 + 1] = -999;
+      this.age[i] = 1;
+      this.life[i] = 0;
     }
+
     const geo = new BufferGeometry();
-    geo.setAttribute('position', new BufferAttribute(pos, 3));
-    const mat = new PointsMaterial({ color, size, transparent: true, depthWrite: false });
-    const pts = new Points(geo, mat);
-    pts.frustumCulled = false;
-    this.scene.add(pts);
-    this.live.push({ pts, vel, age: 0, life, g: gravity });
+    this.posAttr = new BufferAttribute(this.pos, 3);
+    this.colAttr = new BufferAttribute(this.col, 3);
+    geo.setAttribute('position', this.posAttr);
+    geo.setAttribute('color', this.colAttr);
+    const mat = new PointsMaterial({
+      size: 0.14,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.92,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    this.points = new Points(geo, mat);
+    this.points.frustumCulled = false;
+    scene.add(this.points);
+  }
+
+  /** Move the pooled particle buffer to the active arena scene on map switch! */
+  setScene(nextScene: Scene): void {
+    if (this.scene === nextScene) return;
+    this.scene.remove(this.points);
+    nextScene.add(this.points);
+    this.scene = nextScene;
+  }
+
+  spawn(at: Vector3, color: number, count = 24, speed = 3.2, _size = 0.09, life = 0.48, gravity = 9): void {
+    const r = ((color >> 16) & 255) / 255;
+    const g = ((color >> 8) & 255) / 255;
+    const b = (color & 255) / 255;
+    const n = Math.min(count, 64);
+
+    for (let k = 0; k < n; k += 1) {
+      const i = this.cursor;
+      this.cursor = (this.cursor + 1) % this.max;
+      const i3 = i * 3;
+      const a = Math.random() * Math.PI * 2;
+      const v = speed * (0.38 + Math.random() * 0.62);
+      this.pos[i3] = at.x + (Math.random() - 0.5) * 0.18;
+      this.pos[i3 + 1] = at.y + Math.random() * 0.12;
+      this.pos[i3 + 2] = at.z + (Math.random() - 0.5) * 0.18;
+      this.vel[i3] = Math.cos(a) * v;
+      this.vel[i3 + 1] = Math.random() * v * 0.85 + 0.3;
+      this.vel[i3 + 2] = Math.sin(a) * v;
+      this.baseR[i] = r;
+      this.baseG[i] = g;
+      this.baseB[i] = b;
+      this.col[i3] = r;
+      this.col[i3 + 1] = g;
+      this.col[i3 + 2] = b;
+      this.age[i] = 0;
+      this.life[i] = life * (0.7 + Math.random() * 0.5);
+      this.grav[i] = gravity;
+    }
+    this.posAttr.needsUpdate = true;
+    this.colAttr.needsUpdate = true;
   }
 
   update(dt: number): void {
-    for (let i = this.live.length - 1; i >= 0; i--) {
-      const b = this.live[i]!;
-      const attr = b.pts.geometry.getAttribute('position') as BufferAttribute;
-      const a = attr.array as Float32Array;
-      b.age += dt;
-      for (let j = 0; j < a.length; j += 3) {
-        b.vel[j + 1] = b.vel[j + 1]! - b.g * dt;
-        a[j] = a[j]! + b.vel[j]! * dt;
-        a[j + 1] = a[j + 1]! + b.vel[j + 1]! * dt;
-        a[j + 2] = a[j + 2]! + b.vel[j + 2]! * dt;
+    let dirty = false;
+    for (let i = 0; i < this.max; i += 1) {
+      if (this.life[i]! <= 0) continue;
+      dirty = true;
+      const i3 = i * 3;
+      this.age[i] = this.age[i]! + dt;
+      if (this.age[i]! >= this.life[i]!) {
+        this.life[i] = 0;
+        this.pos[i3 + 1] = -999;
+        continue;
       }
-      attr.needsUpdate = true;
-      (b.pts.material as PointsMaterial).opacity = Math.max(0, 1 - b.age / b.life);
-      if (b.age >= b.life) {
-        this.scene.remove(b.pts);
-        b.pts.geometry.dispose();
-        (b.pts.material as PointsMaterial).dispose();
-        this.live.splice(i, 1);
-      }
+      this.vel[i3 + 1] = this.vel[i3 + 1]! - this.grav[i]! * dt;
+      this.pos[i3] = this.pos[i3]! + this.vel[i3]! * dt;
+      this.pos[i3 + 1] = this.pos[i3 + 1]! + this.vel[i3 + 1]! * dt;
+      this.pos[i3 + 2] = this.pos[i3 + 2]! + this.vel[i3 + 2]! * dt;
+      const fade = 1 - this.age[i]! / this.life[i]!;
+      this.col[i3] = this.baseR[i]! * fade;
+      this.col[i3 + 1] = this.baseG[i]! * fade;
+      this.col[i3 + 2] = this.baseB[i]! * fade;
+    }
+    if (dirty) {
+      this.posAttr.needsUpdate = true;
+      this.colAttr.needsUpdate = true;
     }
   }
 }

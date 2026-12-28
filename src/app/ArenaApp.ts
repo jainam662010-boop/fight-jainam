@@ -82,6 +82,7 @@ export class ArenaApp {
   private readonly cameraFeel = new CameraFeel();
   private readonly sound = new SoundManager();
   private readonly bursts: Bursts;
+  private stepDustTimer = 0;
   private koBanner: HTMLDivElement | null = null;
   private koWinner: 'p1' | 'p2' | null = null;
   private koElapsed = 0;
@@ -475,6 +476,7 @@ export class ArenaApp {
     this.smartCamera.reset();
     const targetScene = mapId === 'frostspire' ? this.frostWorld.scene : this.warWorld.scene;
     targetScene.add(this.stageChars.group);
+    this.bursts.setScene(targetScene);
     this.stageChars.setArena(ARENA_MAPS[mapId]);
     this.elements.stage.setAttribute('aria-label', `${MAP_META[mapId].label} arena`);
     this.hud.setMap(mapId);
@@ -676,6 +678,19 @@ export class ArenaApp {
       this.combatHud.update(this.lastStageSnap.p1Combat, this.lastStageSnap.p2Combat);
     }
     this.bursts.update(simDt);
+
+    // Lightweight pooled footstep dust puffs while either fighter runs!
+    this.stepDustTimer += simDt;
+    if (this.stepDustTimer >= 0.22) {
+      this.stepDustTimer = 0;
+      const dustColor = this.activeMap === 'frostspire' ? 0xd8f0ff : 0xc8b598;
+      for (const rig of [this.stageChars.p1, this.stageChars.p2]) {
+        const sp = Math.hypot(rig.locomotion.vx, rig.locomotion.vz);
+        if (sp > 2.6) {
+          this.bursts.spawn(rig.root.position.clone().set(rig.root.position.x, rig.root.position.y + 0.08, rig.root.position.z), dustColor, 6, 1.4, 0.08, 0.36, 2.2);
+        }
+      }
+    }
 
     // Character preview shot or mouse-orbit action camera
     if (this.dev.current.cameraPreview) {
