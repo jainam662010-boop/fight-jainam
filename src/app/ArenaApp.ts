@@ -86,6 +86,11 @@ export class ArenaApp {
   private koBanner: HTMLDivElement | null = null;
   private koWinner: 'p1' | 'p2' | null = null;
   private koElapsed = 0;
+  private readonly cineTop: HTMLDivElement;
+  private readonly cineBot: HTMLDivElement;
+  private countdownEl: HTMLDivElement | null = null;
+  private countdownTimer = 0;
+  private lastCountdownLabel = '';
   private impactSlowTimer = 0;
   private localPlayer: 'p1' | 'p2' = 'p1';
   private readonly dev: DevDashboard;
@@ -196,6 +201,7 @@ export class ArenaApp {
         this.setMap(mapId);
         this.resetMatch();
         this.onSkipIntro();
+        this.startCountdown();
       },
       onSelectMap: (mapId) => this.setMap(mapId),
       onSelectFighter: (fighter) => {
@@ -274,6 +280,12 @@ export class ArenaApp {
     this.input.attach();
 
     this.bursts = new Bursts(this.frostWorld.scene);
+    this.cineTop = document.createElement('div');
+    this.cineTop.className = 'cine-bar cine-bar--top';
+    this.cineBot = document.createElement('div');
+    this.cineBot.className = 'cine-bar cine-bar--bot';
+    elements.hudRoot.appendChild(this.cineTop);
+    elements.hudRoot.appendChild(this.cineBot);
     this.stageChars.combat.onImpact = (ev) => {
       this.sound.unlock();
       if (ev.kind === 'earthshatter') {
@@ -373,11 +385,55 @@ export class ArenaApp {
     this.input.setCameraYaw(this.smartCamera.baseYaw);
   }
 
+  private startCountdown(): void {
+    this.countdownTimer = 2.1;
+    this.lastCountdownLabel = '';
+    this.sound.unlock();
+  }
+
+  private updateCountdown(dt: number): void {
+    if (this.countdownTimer <= 0) {
+      if (this.countdownEl) {
+        this.countdownEl.remove();
+        this.countdownEl = null;
+      }
+      return;
+    }
+    this.countdownTimer -= dt;
+    const label =
+      this.countdownTimer > 1.5
+        ? '3'
+        : this.countdownTimer > 1.0
+          ? '2'
+          : this.countdownTimer > 0.5
+            ? '1'
+            : this.countdownTimer > 0
+              ? 'FIGHT!'
+              : '';
+    if (!label) {
+      this.countdownEl?.remove();
+      this.countdownEl = null;
+      return;
+    }
+    if (label !== this.lastCountdownLabel) {
+      this.lastCountdownLabel = label;
+      this.countdownEl?.remove();
+      const el = document.createElement('div');
+      el.className = 'countdown-pop';
+      el.textContent = label;
+      this.elements.hudRoot.appendChild(el);
+      this.countdownEl = el;
+      this.sound.play(label === 'FIGHT!' ? 'parry' : 'click', label === 'FIGHT!' ? 0.9 : 0.7);
+    }
+  }
+
   private resetMatch(): void {
     this.koWinner = null;
     this.koElapsed = 0;
     this.koBanner?.remove();
     this.koBanner = null;
+    this.cineTop.classList.remove('is-active');
+    this.cineBot.classList.remove('is-active');
     this.stageChars.combat.reset();
     this.stageChars.resetPositions();
     this.smartCamera.reset();
@@ -673,6 +729,10 @@ export class ArenaApp {
         : 1.0;
     const simDt = baseSimDt * slowScale;
     if (this.koWinner) this.koElapsed += rawDelta;
+    this.updateCountdown(rawDelta);
+    const cineActive = Boolean(this.koWinner) || (this.introActive && !this.reducedMotion);
+    this.cineTop.classList.toggle('is-active', cineActive);
+    this.cineBot.classList.toggle('is-active', cineActive);
     this.cameraFeel.restore(this.camera.camera);
 
     this.sceneTime += simDt;

@@ -2,13 +2,34 @@ import {
   AdditiveBlending,
   BufferAttribute,
   BufferGeometry,
+  CanvasTexture,
   PerspectiveCamera,
   Points,
   PointsMaterial,
   Quaternion,
   Scene,
+  SRGBColorSpace,
   Vector3,
 } from 'three';
+
+function createGlowSpriteTex(): CanvasTexture {
+  const size = 64;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  grad.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+  grad.addColorStop(0.28, 'rgba(255,248,220,0.9)');
+  grad.addColorStop(0.62, 'rgba(255,255,255,0.28)');
+  grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
 
 /** Freezes simulation briefly on heavy combat impact. Feed it raw dt. */
 export class HitStop {
@@ -109,8 +130,10 @@ export class Bursts {
     this.colAttr = new BufferAttribute(this.col, 3);
     geo.setAttribute('position', this.posAttr);
     geo.setAttribute('color', this.colAttr);
+    const glowTex = createGlowSpriteTex();
     const mat = new PointsMaterial({
-      size: 0.24,
+      size: 0.42,
+      map: glowTex,
       vertexColors: true,
       transparent: true,
       opacity: 0.96,
