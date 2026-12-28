@@ -31,7 +31,7 @@ export function chooseInitialQuality(hints: DeviceHints): QualityLevel {
   // Start modern phones on Medium (1.5x crisp DPR) so displays don't look blurry;
   // auto-DPR safely scales down only if sustained FPS drops below 20.
   if (hints.coarsePointer) {
-    const lowMem = (hints.deviceMemory ?? 6) <= 3;
+    const lowMem = (hints.deviceMemory ?? 6) <= 4;
     return lowMem ? 'low' : 'medium';
   }
 
