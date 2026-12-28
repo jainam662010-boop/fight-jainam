@@ -1,7 +1,9 @@
 import { Group } from 'three';
 import { isInsideArena, type ArenaDefinition } from '../arena/config';
+import type { MapId } from '../arena/maps';
 import { CombatSystem, type FighterStats } from '../combat/CombatSystem';
-import { GAME_CHARACTERS } from '../config/gameConfig';
+import type { PlayerInputCommand } from '../core/InputCommand';
+import type { FighterSimSnapshot, MatchSimSnapshot } from '../core/SimulationState';
 import { CHARACTER_SPECS, CharacterRig, type CharacterAudit, type CharacterId } from './CharacterRig';
 import type { LocomotionSnapshot, LocomotionState } from './LocomotionController';
 
@@ -27,58 +29,8 @@ export class CharacterStage {
 
   private arena: ArenaDefinition;
   private activeId: CharacterId = 'p1';
-  private cameraYaw = 0;
-  private readonly keys = new Set<string>();
-  private touchMoveX = 0;
-  private touchMoveZ = 0;
-
-  private readonly onKeyDown = (e: KeyboardEvent): void => {
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
-      e.preventDefault();
-    }
-    this.keys.add(e.code);
-    if (e.repeat) return;
-
-    const k1 = GAME_CHARACTERS.p1.keys;
-    const k2 = GAME_CHARACTERS.p2.keys;
-    const match = (codes: readonly string[]) => codes.includes(e.code);
-
-    // Player 1 — read from gameConfig.ts (single source of truth!)
-    if (match(k1.light)) {
-      this.combat.triggerEarthshatter(this.p1, this.arena.ice.topY);
-    } else if (match(k1.guard)) {
-      this.combat.setGuard(true);
-      this.p1.triggerMove('block');
-    } else if (e.code === 'KeyT') this.p1.triggerMove('spin');
-    else if (match(k1.power)) this.p1.triggerMove('power');
-    else if (match(k1.roll)) {
-      if (this.combat.notifyDodge('p1')) this.p1.triggerMove('dodge');
-    } else if (match(k1.slide)) {
-      if (this.combat.notifyDodge('p1')) this.p1.triggerMove('slide');
-    }
-
-    // Player 2 — read from gameConfig.ts (single source of truth!)
-    if (match(k2.light)) {
-      this.combat.triggerCrimsonBolt(this.p2, this.p1);
-    } else if (match(k2.heavy)) {
-      this.combat.triggerPulse(this.p2, this.arena.ice.topY);
-    } else if (e.code === 'KeyU' || e.code === 'Numpad3') this.p2.triggerMove('spin');
-    else if (match(k2.power)) this.p2.triggerMove('power');
-    else if (match(k2.roll)) {
-      if (this.combat.notifyDodge('p2')) this.p2.triggerMove('dodge');
-    } else if (match(k2.slide)) {
-      if (this.combat.notifyDodge('p2')) this.p2.triggerMove('slide');
-    }
-  };
-  private readonly onKeyUp = (e: KeyboardEvent): void => {
-    this.keys.delete(e.code);
-    if (GAME_CHARACTERS.p1.keys.guard.includes(e.code)) this.combat.setGuard(false);
-  };
-
-  private readonly onBlur = (): void => {
-    this.keys.clear();
-    this.combat.setGuard(false);
-  };
+  private lastP1Snap: LocomotionSnapshot | null = null;
+  private lastP2Snap: LocomotionSnapshot | null = null;
 
   constructor(initialArena: ArenaDefinition) {
     this.arena = initialArena;
@@ -90,10 +42,6 @@ export class CharacterStage {
     this.p1.root.visible = true;
     this.p2.root.visible = true;
     this.resetPositions();
-
-    window.addEventListener('keydown', this.onKeyDown);
-    window.addEventListener('keyup', this.onKeyUp);
-    window.addEventListener('blur', this.onBlur);
   }
 
   async loadModels(): Promise<void> {
@@ -121,11 +69,6 @@ export class CharacterStage {
     return this.activeId === 'p1' ? this.p1 : this.p2;
   }
 
-  setTouchMove(x: number, z: number): void {
-    this.touchMoveX = x;
-    this.touchMoveZ = z;
-  }
-
   setSpeedScale(scale: number): void {
     this.p1.locomotion.setSpeedScale(scale);
     this.p2.locomotion.setSpeedScale(scale);
@@ -134,10 +77,6 @@ export class CharacterStage {
   setForcedState(id: CharacterId, state: LocomotionState | null): void {
     const c = id === 'p1' ? this.p1 : this.p2;
     c.setForcedPreviewState(state);
-  }
-
-  setCameraYaw(yaw: number): void {
-    this.cameraYaw = yaw;
   }
 
   triggerMove(move: 'light' | 'heavy' | 'block' | 'dodge' | 'power' | 'draw' | 'sheathe'): void {
@@ -159,34 +98,42 @@ export class CharacterStage {
     this.p2.setDebugOptions(opts);
   }
 
-  update(time: number, delta: number): CharacterStageSnapshot {
-    const anyDown = (codes: readonly string[]) => codes.some((c) => this.keys.has(c));
-    const k1 = GAME_CHARACTERS.p1.keys;
-    const k2 = GAME_CHARACTERS.p2.keys;
+  /**
+   * Advance the authoritative simulation by one fixed 60 Hz tick driven purely by
+   * PlayerInputCommands so local play and WebRTC online play execute the same code path.
+   */
+  stepSimulation(
+    p1Cmd: PlayerInputCommand,
+    p2Cmd: PlayerInputCommand,
+    time: number,
+    dt: number,
+  ): CharacterStageSnapshot {
+    // Player 1 discrete actions
+    if (p1Cmd.light) {
+      this.combat.triggerEarthshatter(this.p1, this.arena.ice.topY);
+    }
+    if (p1Cmd.guard && !this.combat.p1.guarding) {
+      this.combat.setGuard(true);
+      this.p1.triggerMove('block');
+    } else if (!p1Cmd.guard && this.combat.p1.guarding) {
+      this.combat.setGuard(false);
+    }
+    if (p1Cmd.spin) this.p1.triggerMove('spin');
+    if (p1Cmd.power) this.p1.triggerMove('power');
+    if (p1Cmd.roll && this.combat.notifyDodge('p1')) this.p1.triggerMove('dodge');
+    if (p1Cmd.slide && this.combat.notifyDodge('p1')) this.p1.triggerMove('slide');
 
-    // Separate 2-Player movement inputs read from gameConfig.ts
-    let p1x = this.touchMoveX;
-    let p1z = this.touchMoveZ;
-    if (anyDown(k1.left)) p1x -= 1;
-    if (anyDown(k1.right)) p1x += 1;
-    if (anyDown(k1.up)) p1z -= 1;
-    if (anyDown(k1.down)) p1z += 1;
-
-    let p2x = 0;
-    let p2z = 0;
-    if (anyDown(k2.left)) p2x -= 1;
-    if (anyDown(k2.right)) p2x += 1;
-    if (anyDown(k2.up)) p2z -= 1;
-    if (anyDown(k2.down)) p2z += 1;
-
-    const cos = Math.cos(this.cameraYaw);
-    const sin = Math.sin(this.cameraYaw);
-    const r1x = p1x * cos + p1z * sin;
-    const r1z = -p1x * sin + p1z * cos;
-    const r2x = p2x * cos + p2z * sin;
-    const r2z = -p2x * sin + p2z * cos;
-    const p1Run = anyDown(k1.run);
-    const p2Run = anyDown(k2.run);
+    // Player 2 discrete actions
+    if (p2Cmd.light) {
+      this.combat.triggerCrimsonBolt(this.p2, this.p1);
+    }
+    if (p2Cmd.heavy) {
+      this.combat.triggerPulse(this.p2, this.arena.ice.topY);
+    }
+    if (p2Cmd.spin) this.p2.triggerMove('spin');
+    if (p2Cmd.power) this.p2.triggerMove('power');
+    if (p2Cmd.roll && this.combat.notifyDodge('p2')) this.p2.triggerMove('dodge');
+    if (p2Cmd.slide && this.combat.notifyDodge('p2')) this.p2.triggerMove('slide');
 
     const clamp = (x: number, z: number) => {
       if (isInsideArena(x, z, this.arena.bounds)) return { x, z };
@@ -200,9 +147,12 @@ export class CharacterStage {
     };
 
     const y = this.arena.ice.topY;
-    const p1Snap = this.p1.update({ moveX: r1x, moveZ: r1z, run: p1Run }, y, time, delta, clamp);
-    const p2Snap = this.p2.update({ moveX: r2x, moveZ: r2z, run: p2Run }, y, time, delta, clamp);
-    this.combat.update(delta, this.p1, this.p2);
+    const p1Snap = this.p1.update({ moveX: p1Cmd.moveX, moveZ: p1Cmd.moveZ, run: p1Cmd.run }, y, time, dt, clamp);
+    const p2Snap = this.p2.update({ moveX: p2Cmd.moveX, moveZ: p2Cmd.moveZ, run: p2Cmd.run }, y, time, dt, clamp);
+    this.combat.update(dt, this.p1, this.p2);
+
+    this.lastP1Snap = p1Snap;
+    this.lastP2Snap = p2Snap;
 
     return {
       p1: p1Snap,
@@ -214,10 +164,43 @@ export class CharacterStage {
     };
   }
 
+  /** Produce a pure, JSON-serializable state snapshot for Phase 6 WebRTC replication. */
+  getSnapshot(tick: number, elapsed: number, mapId: MapId): MatchSimSnapshot {
+    const buildFighter = (
+      id: 'p1' | 'p2',
+      rig: CharacterRig,
+      c: FighterStats,
+      loc: LocomotionSnapshot | null,
+    ): FighterSimSnapshot => ({
+      id,
+      x: rig.locomotion.x,
+      z: rig.locomotion.z,
+      vx: rig.locomotion.vx,
+      vz: rig.locomotion.vz,
+      facingAngle: rig.locomotion.facingAngle,
+      speed: loc?.speed ?? 0,
+      hp: c.hp,
+      maxHp: c.maxHp,
+      stamina: c.stamina,
+      maxStamina: c.maxStamina,
+      guarding: c.guarding,
+      earthshatterCd: c.earthshatterCd,
+      boltCd: c.boltCd,
+      pulseCd: c.pulseCd,
+      statusText: c.statusText,
+      activeState: loc?.state ?? 'idle',
+    });
+
+    return {
+      tick,
+      elapsed,
+      mapId,
+      p1: buildFighter('p1', this.p1, this.combat.p1, this.lastP1Snap),
+      p2: buildFighter('p2', this.p2, this.combat.p2, this.lastP2Snap),
+    };
+  }
+
   dispose(): void {
-    window.removeEventListener('keydown', this.onKeyDown);
-    window.removeEventListener('keyup', this.onKeyUp);
-    window.removeEventListener('blur', this.onBlur);
     this.p1.dispose();
     this.p2.dispose();
   }

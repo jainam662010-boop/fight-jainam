@@ -3,7 +3,10 @@ import { GLB_SLOTS } from '../assets/catalog';
 import { GlbAssetLoader, type AssetLoadReport } from '../assets/GlbAssetLoader';
 import { ArenaCamera } from '../camera/ArenaCamera';
 import { CAMERA_RIG } from '../camera/cameraRig';
-import { CharacterStage } from '../characters/CharacterStage';
+import { CharacterStage, type CharacterStageSnapshot } from '../characters/CharacterStage';
+import { FixedStepClock } from '../core/FixedStepClock';
+import { LocalLoopbackAdapter, type GameNetworkAdapter } from '../core/GameNetworkAdapter';
+import { InputManager } from '../core/InputManager';
 import { FrameStatsTracker } from '../performance/FrameStats';
 import { QualityController, readBrowserHints } from '../quality/QualityController';
 import type { QualityPreset } from '../quality/presets';
@@ -56,6 +59,10 @@ export class ArenaApp {
   private readonly frostWorld: ArenaWorld;
   private readonly warWorld: WarArenaWorld;
   private readonly stageChars: CharacterStage;
+  private readonly input = new InputManager();
+  private readonly simClock = new FixedStepClock();
+  private readonly network: GameNetworkAdapter = new LocalLoopbackAdapter();
+  private lastStageSnap: CharacterStageSnapshot | null = null;
   private readonly hud: Hud;
   private readonly combatHud: CombatHud;
   private readonly hitStop = new HitStop();
@@ -154,8 +161,9 @@ export class ArenaApp {
     this.hud = new Hud(elements.hudRoot, {
       onSelectQuality: (level) => this.quality.set(level),
       onSelectMap: (mapId) => this.setMap(mapId),
-      onMoveChange: (x, z) => this.stageChars.setTouchMove(x, z),
+      onMoveChange: (x, z) => this.input.setTouchMove(x, z),
     });
+    this.input.attach();
 
     this.bursts = new Bursts(this.frostWorld.scene);
     this.stageChars.combat.onImpact = (ev) => {
@@ -244,7 +252,7 @@ export class ArenaApp {
       this.mouseOrbitEnabled = true;
       this.orbitYaw -= dx * 0.0065;
       this.orbitPitch = Math.max(0.14, Math.min(0.95, this.orbitPitch + dy * 0.0045));
-      this.stageChars.setCameraYaw(this.orbitYaw);
+      this.input.setCameraYaw(this.orbitYaw);
     }
   };
   private readonly onPointerUp = (e: PointerEvent): void => {
@@ -303,7 +311,7 @@ export class ArenaApp {
     this.activeMap = mapId;
     this.mouseOrbitEnabled = false;
     this.orbitYaw = 0;
-    this.stageChars.setCameraYaw(0);
+    this.input.setCameraYaw(0);
     const targetScene = mapId === 'frostspire' ? this.frostWorld.scene : this.warWorld.scene;
     targetScene.add(this.stageChars.group);
     this.stageChars.setArena(ARENA_MAPS[mapId]);
@@ -329,6 +337,8 @@ export class ArenaApp {
     window.removeEventListener('pointerup', this.onPointerUp);
     this.elements.stage.removeEventListener('wheel', this.onWheel);
     this.elements.stage.removeEventListener('contextmenu', this.onContextMenu);
+    this.input.detach();
+    this.network.dispose();
     this.combatHud.dispose();
     this.dev.dispose();
     this.hud.dispose();
@@ -445,8 +455,18 @@ export class ArenaApp {
       else this.warWorld.update(this.sceneTime, simDt);
     }
 
-    const stageSnap = this.stageChars.update(this.sceneTime, simDt);
-    this.combatHud.update(stageSnap.p1Combat, stageSnap.p2Combat);
+    // Drive authoritative simulation at a fixed 60 Hz strictly via PlayerInputCommands.
+    this.simClock.advance(simDt, (fixedDt, tick) => {
+      const p1Cmd = this.input.sample('p1');
+      const p2Cmd = this.input.sample('p2');
+      this.lastStageSnap = this.stageChars.stepSimulation(p1Cmd, p2Cmd, this.sceneTime, fixedDt);
+      if (this.network.role === 'host') {
+        this.network.sendHostSnapshot(this.stageChars.getSnapshot(tick, this.sceneTime, this.activeMap));
+      }
+    });
+    if (this.lastStageSnap) {
+      this.combatHud.update(this.lastStageSnap.p1Combat, this.lastStageSnap.p2Combat);
+    }
     this.bursts.update(simDt);
 
     // Character preview shot or mouse-orbit action camera
