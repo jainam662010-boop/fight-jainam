@@ -276,12 +276,12 @@ export class ArenaApp {
       },
       onAction: (action) => {
         this.sound.unlock();
-        const target = this.network.role === 'guest' ? 'p1' : this.localPlayer;
-        // Route SP button to the fighter's actual signature power (Pulse on P2, Mandala/Earthshatter on P1).
+        // Touch controls always feed the local player's input slot ('p1');
+        // onFrame() routes 'p1' to P2 in local-as-Brute mode AND to the host in online guest mode!
         if (action === 'power') {
-          this.input.queueAction(target, this.localPlayer === 'p2' ? 'heavy' : 'light');
+          this.input.queueAction('p1', this.localPlayer === 'p2' ? 'heavy' : 'light');
         } else {
-          this.input.queueAction(target, action);
+          this.input.queueAction('p1', action);
         }
       },
       onGuardChange: (active) => this.input.setTouchGuard(active),
@@ -538,8 +538,8 @@ export class ArenaApp {
     if (this.isDragging && Math.hypot(e.clientX - this.pointerDownX, e.clientY - this.pointerDownY) < 6) {
       this.sound.unlock();
       if (this.pointerDownBtn === 0) {
-        const target = this.network.role === 'guest' ? 'p1' : this.localPlayer;
-        this.input.queueAction(target, 'light');
+        // Mouse click always feeds the local player's input slot ('p1')!
+        this.input.queueAction('p1', 'light');
       }
     }
     this.isDragging = false;

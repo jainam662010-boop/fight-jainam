@@ -445,10 +445,16 @@ export class CharacterRig {
         }
         if (!gltf) throw lastErr ?? new Error(`Failed to load ${url}`);
         model = gltf.scene;
-        // Strip root Hips.position tracks so packed Mixamo GLB clips stay cleanly in place!
+        // Strip root translation tracks (Mixamo 'Hips' + Dark Knight/Silva 'pelvis'/'root')
+        // so all characters stay cleanly grounded in-place with zero snapping or double-motion!
         clips = gltf.animations.map((raw) => {
           const cloned = raw.clone();
-          cloned.tracks = cloned.tracks.filter((t) => !t.name.includes('Hips.position'));
+          cloned.tracks = cloned.tracks.filter(
+            (t) =>
+              !t.name.includes('Hips.position') &&
+              !t.name.includes('pelvis.position') &&
+              !t.name.includes('root.position'),
+          );
           return cloned;
         });
       }
