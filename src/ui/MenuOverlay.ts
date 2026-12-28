@@ -7,7 +7,7 @@ export type MenuScreen = 'hidden' | 'title' | 'room' | 'select' | 'pause';
 export interface MenuCallbacks {
   onStartLocal(mapId: MapId): void;
   onSelectMap(mapId: MapId): void;
-  onSelectFighter(fighter: 'p1' | 'p2'): void;
+  onSelectFighter(fighter: 'p1' | 'p2' | 'silva'): void;
   onSelectQuality(level: QualityLevel): void;
   onToggleMute(): boolean;
   onVolumeChange(volume: number): void;
@@ -36,7 +36,7 @@ export class MenuOverlay {
   private readonly pauseBtn: HTMLButtonElement;
   private screen: MenuScreen = 'hidden';
   private selectedMap: MapId = 'frostspire';
-  private selectedFighter: 'p1' | 'p2' = 'p1';
+  private selectedFighter: 'p1' | 'p2' | 'silva' = 'p1';
   private selectedQuality: QualityLevel = 'medium';
   private muted = false;
   private volume = 0.72;
@@ -219,6 +219,14 @@ export class MenuOverlay {
               <div class="fighter-stat">WEAPON <span>Runic Fist</span></div>
               <div class="fighter-stat">POWERS <span>Bolt · Pulse · Roar</span></div>
             </button>
+            <button type="button" class="fighter-card fighter-card--silva ${this.selectedFighter === 'silva' ? 'is-selected' : ''}" data-pick="silva">
+              <div class="fighter-card__tag">${this.selectedFighter === 'silva' ? 'SELECTED ✓' : 'NEW · TAP TO PICK'}</div>
+              <div class="fighter-card__name">Silva Stone</div>
+              <div class="fighter-stat">HP <span>${p1.maxHp}</span></div>
+              <div class="fighter-stat">SPD <span>${p1.runSpeed.toFixed(1)}</span></div>
+              <div class="fighter-stat">WEAPON <span>Steel Magic</span></div>
+              <div class="fighter-stat">POWERS <span>Ankh · Aegis · Slash</span></div>
+            </button>
           </div>
           <div class="arena-pills">
             ${MAP_IDS.map((id) => `
@@ -235,7 +243,7 @@ export class MenuOverlay {
       `;
       this.backdrop.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const id = btn.dataset.pick as 'p1' | 'p2';
+          const id = btn.dataset.pick as 'p1' | 'p2' | 'silva';
           this.selectedFighter = id;
           this.callbacks.onMenuClick();
           this.callbacks.onSelectFighter(id);

@@ -1785,3 +1785,33 @@ body {
     height: 7px !important;
   }
 }
+
+/* --- 3-Fighter Select Grid including Silva Stone --- */
+.fighter-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+.menu-card--wide {
+  width: min(680px, 95vw) !important;
+}
+.fighter-card--silva {
+  background: rgba(52, 42, 16, 0.78);
+  border-color: rgba(255, 208, 107, 0.52);
+}
+.fighter-card--silva .fighter-card__tag {
+  color: #ffd06b;
+}
+@media (max-width: 640px) {
+  .fighter-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  .fighter-card {
+    padding: 8px !important;
+  }
+  .fighter-card__name {
+    font-size: 13px !important;
+  }
+  .fighter-stat {
+    font-size: 10px !important;
+  }
+}

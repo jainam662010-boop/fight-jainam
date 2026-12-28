@@ -197,7 +197,18 @@ export class ArenaApp {
       },
       onSelectMap: (mapId) => this.setMap(mapId),
       onSelectFighter: (fighter) => {
+        if (fighter === 'silva') {
+          this.setLocalPlayerSide('p1');
+          void this.stageChars.p1.swapModel('assets/models/characters/p3_fate_knight_packed.glb').then(() => {
+            this.stageChars.p1.playVictory();
+          });
+          this.sound.play('parry', 0.9);
+          return;
+        }
         this.setLocalPlayerSide(fighter);
+        if (fighter === 'p1') {
+          void this.stageChars.p1.swapModel('assets/models/characters/p1_paladin_packed.glb');
+        }
         const rig = fighter === 'p1' ? this.stageChars.p1 : this.stageChars.p2;
         rig.playVictory();
         this.sound.play(fighter === 'p1' ? 'swing' : 'bolt_cast', 0.85);

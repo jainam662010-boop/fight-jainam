@@ -77,6 +77,16 @@ export interface CharacterSpec {
   readonly applyObsidianPlate: boolean;
 }
 
+export const SILVA_STONE_SPEC: CharacterSpec = {
+  id: 'p1',
+  label: 'Silva Stone (Fate Knight)',
+  modelPath: 'assets/models/characters/p3_fate_knight_packed.glb',
+  accentColor: '#ffd06b',
+  baseColor: '#2d3748',
+  targetHeight: GAME_CHARACTERS.p1.targetHeight,
+  applyObsidianPlate: false,
+};
+
 export const CHARACTER_SPECS: Readonly<Record<CharacterId, CharacterSpec>> = {
   p1: {
     id: 'p1',
@@ -341,6 +351,22 @@ export class CharacterRig {
 
   get audit(): CharacterAudit {
     return this.auditState;
+  }
+
+  async swapModel(modelPath: string, baseUrl: string = import.meta.env.BASE_URL): Promise<CharacterAudit> {
+    if (this.glbGroup) {
+      this.bodyPivot.remove(this.glbGroup);
+      this.glbGroup = null;
+    }
+    this.player.dispose();
+    const prevPath = this.spec.modelPath;
+    (this.spec as { modelPath: string }).modelPath = modelPath;
+    try {
+      return await this.loadModel(baseUrl);
+    } catch (e) {
+      (this.spec as { modelPath: string }).modelPath = prevPath;
+      throw e;
+    }
   }
 
   async loadModel(baseUrl: string = import.meta.env.BASE_URL): Promise<CharacterAudit> {
