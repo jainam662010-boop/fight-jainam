@@ -216,6 +216,34 @@ export class CharacterStage {
     };
   }
 
+  /** Smoothly apply an authoritative host snapshot on the guest client. */
+  applyRemoteSnapshot(snapshot: MatchSimSnapshot, dt: number): void {
+    const k = 1 - Math.exp(-16 * Math.min(dt, 0.1));
+    const apply = (rig: CharacterRig, c: FighterStats, f: FighterSimSnapshot): void => {
+      rig.locomotion.x += (f.x - rig.locomotion.x) * k;
+      rig.locomotion.z += (f.z - rig.locomotion.z) * k;
+      rig.locomotion.vx = f.vx;
+      rig.locomotion.vz = f.vz;
+      rig.locomotion.facingAngle = f.facingAngle;
+      rig.root.position.set(rig.locomotion.x, this.arena.ice.topY, rig.locomotion.z);
+      rig.root.rotation.y = f.facingAngle;
+      const { walkSpeed, runSpeed } = rig.locomotion.profile;
+      rig.player.updateLocomotionBlend(f.speed, walkSpeed, runSpeed, dt);
+      rig.player.update(dt);
+      c.hp = f.hp;
+      c.maxHp = f.maxHp;
+      c.stamina = f.stamina;
+      c.maxStamina = f.maxStamina;
+      c.guarding = f.guarding;
+      c.earthshatterCd = f.earthshatterCd;
+      c.boltCd = f.boltCd;
+      c.pulseCd = f.pulseCd;
+      c.statusText = f.statusText;
+    };
+    apply(this.p1, this.combat.p1, snapshot.p1);
+    apply(this.p2, this.combat.p2, snapshot.p2);
+  }
+
   dispose(): void {
     this.p1.dispose();
     this.p2.dispose();

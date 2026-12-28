@@ -6,7 +6,9 @@ import { CAMERA_RIG } from '../camera/cameraRig';
 import { SmartArenaCamera } from '../camera/SmartArenaCamera';
 import { CharacterStage, type CharacterStageSnapshot } from '../characters/CharacterStage';
 import { FixedStepClock } from '../core/FixedStepClock';
-import { LocalLoopbackAdapter, type GameNetworkAdapter } from '../core/GameNetworkAdapter';
+import type { PlayerInputCommand } from '../core/InputCommand';
+import { PeerJsAdapter } from '../core/PeerJsAdapter';
+import type { MatchSimSnapshot } from '../core/SimulationState';
 import { InputManager } from '../core/InputManager';
 import { FrameStatsTracker } from '../performance/FrameStats';
 import { QualityController, readBrowserHints } from '../quality/QualityController';
@@ -66,7 +68,9 @@ export class ArenaApp {
   private readonly stageChars: CharacterStage;
   private readonly input = new InputManager();
   private readonly simClock = new FixedStepClock();
-  private readonly network: GameNetworkAdapter = new LocalLoopbackAdapter();
+  private readonly network = new PeerJsAdapter();
+  private latestRemoteInput: PlayerInputCommand | null = null;
+  private latestRemoteSnapshot: MatchSimSnapshot | null = null;
   private lastStageSnap: CharacterStageSnapshot | null = null;
   private readonly hud: Hud;
   private readonly menu: MenuOverlay;
@@ -192,11 +196,32 @@ export class ArenaApp {
       },
       onRematch: () => this.resetMatch(),
       onCreateRoom: (code) => {
-        this.menu.setRoomStatus(`Room ${code} created — Phase 6 enables live WebRTC.`);
+        this.smartCamera.setLocalSide('p1');
+        this.input.setCameraYaw(this.smartCamera.baseYaw);
+        this.network.host(code);
       },
       onJoinRoom: (code) => {
-        this.menu.setRoomStatus(`Ready to join ${code} — Phase 6 enables live WebRTC.`);
+        this.smartCamera.setLocalSide('p2');
+        this.input.setCameraYaw(this.smartCamera.baseYaw);
+        this.network.join(code);
       },
+    });
+    this.network.onStatus((status, message) => {
+      this.menu.setRoomStatus(message);
+      if (status === 'connected') {
+        this.resetMatch();
+        this.onSkipIntro();
+        this.menu.show('hidden');
+      } else if (status === 'disconnected') {
+        this.menu.show('room');
+        this.menu.setRoomStatus(message);
+      }
+    });
+    this.network.onRemoteInput((cmd) => {
+      this.latestRemoteInput = cmd;
+    });
+    this.network.onRemoteSnapshot((snapshot) => {
+      this.latestRemoteSnapshot = snapshot;
     });
     this.touchControls = new TouchControls(elements.hudRoot, {
       onMove: (x, z, run) => {
@@ -571,14 +596,31 @@ export class ArenaApp {
 
     // Drive authoritative simulation at a fixed 60 Hz strictly via PlayerInputCommands.
     if (!this.paused) {
-      this.simClock.advance(simDt, (fixedDt, tick) => {
-        const p1Cmd = this.input.sample('p1');
-        const p2Cmd = this.input.sample('p2');
-        this.lastStageSnap = this.stageChars.stepSimulation(p1Cmd, p2Cmd, this.sceneTime, fixedDt);
-        if (this.network.role === 'host') {
-          this.network.sendHostSnapshot(this.stageChars.getSnapshot(tick, this.sceneTime, this.activeMap));
+      if (this.network.role === 'guest') {
+        // Guest sends local input (controls P2 on host) and smoothly reconciles snapshots.
+        const localCmd = this.input.sample('p1');
+        this.network.sendGuestInput(localCmd);
+        if (this.latestRemoteSnapshot) {
+          if (this.latestRemoteSnapshot.mapId !== this.activeMap) {
+            this.setMap(this.latestRemoteSnapshot.mapId);
+          }
+          this.stageChars.applyRemoteSnapshot(this.latestRemoteSnapshot, rawDelta);
+          this.combatHud.update(this.stageChars.combat.p1, this.stageChars.combat.p2);
         }
-      });
+      } else {
+        this.simClock.advance(simDt, (fixedDt, tick) => {
+          const p1Cmd = this.input.sample('p1');
+          const p2Cmd =
+            this.network.role === 'host' && this.latestRemoteInput
+              ? this.latestRemoteInput
+              : this.input.sample('p2');
+          if (this.network.role === 'host') this.latestRemoteInput = null;
+          this.lastStageSnap = this.stageChars.stepSimulation(p1Cmd, p2Cmd, this.sceneTime, fixedDt);
+          if (this.network.role === 'host' && tick % 2 === 0) {
+            this.network.sendHostSnapshot(this.stageChars.getSnapshot(tick, this.sceneTime, this.activeMap));
+          }
+        });
+      }
     }
     if (this.lastStageSnap) {
       this.combatHud.update(this.lastStageSnap.p1Combat, this.lastStageSnap.p2Combat);
