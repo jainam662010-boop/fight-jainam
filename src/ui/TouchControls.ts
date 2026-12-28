@@ -12,6 +12,8 @@ export class TouchControls {
   private readonly root: HTMLDivElement;
   private readonly padBase: HTMLDivElement;
   private readonly padKnob: HTMLDivElement;
+  private readonly spBtn: HTMLButtonElement;
+  private readonly atkBtn: HTMLButtonElement;
   private activePointerId: number | null = null;
   private centerX = 0;
   private centerY = 0;
@@ -42,6 +44,8 @@ export class TouchControls {
 
     this.padBase = this.root.querySelector('[data-mjoy]')!;
     this.padKnob = this.root.querySelector('[data-mjoy-knob]')!;
+    this.spBtn = this.root.querySelector('[data-maction="power"]')!;
+    this.atkBtn = this.root.querySelector('[data-maction="light"]')!;
 
     // Joystick pointer capture (supports simultaneous multi-touch with action buttons).
     this.padBase.addEventListener('pointerdown', (e: PointerEvent) => {
@@ -120,6 +124,16 @@ export class TouchControls {
     } else {
       this.callbacks.onMove(nx * mag, ny * mag, mag >= 0.82);
     }
+  }
+
+  /** Show live cooldown sweep rings on phone ATK/SP buttons (0 = ready, 1 = full cooldown). */
+  setCooldowns(atkFraction: number, spFraction: number): void {
+    const a = Math.max(0, Math.min(1, atkFraction));
+    const s = Math.max(0, Math.min(1, spFraction));
+    this.atkBtn.style.setProperty('--cd', `${Math.round(a * 360)}deg`);
+    this.spBtn.style.setProperty('--cd', `${Math.round(s * 360)}deg`);
+    this.atkBtn.classList.toggle('is-cooling', a > 0.02);
+    this.spBtn.classList.toggle('is-cooling', s > 0.02);
   }
 
   dispose(): void {

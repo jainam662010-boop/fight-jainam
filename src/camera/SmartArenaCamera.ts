@@ -107,7 +107,7 @@ export class SmartArenaCamera {
         camera.position.lerp(this.desiredPos, k);
       }
 
-      const targetFov = safeAspect < 1 ? 58 : 52;
+      const targetFov = safeAspect < 1 ? 58 : safeAspect > 2.0 ? 56 : 52;
       if (Math.abs(camera.aspect - safeAspect) > 0.001 || camera.fov !== targetFov) {
         camera.aspect = safeAspect;
         camera.fov = targetFov;

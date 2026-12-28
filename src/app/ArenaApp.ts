@@ -116,6 +116,8 @@ export class ArenaApp {
   private viewportWidth = 0;
   private viewportHeight = 0;
   private appliedPixelRatio = 0;
+  private lowFpsStreak = 0;
+  private autoDprCap = 2;
 
   private readonly onQualityChange = (preset: QualityPreset): void => {
     this.applyPreset(preset);
@@ -616,7 +618,8 @@ export class ArenaApp {
     const rect = this.elements.stage.getBoundingClientRect();
     const width = Math.max(1, Math.round(rect.width || window.innerWidth || 1));
     const height = Math.max(1, Math.round(rect.height || window.innerHeight || 1));
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, this.quality.preset.pixelRatioCap);
+    const rawCap = Math.min(window.devicePixelRatio || 1, this.quality.preset.pixelRatioCap, 2);
+    const pixelRatio = Math.min(rawCap, this.autoDprCap);
 
     if (!force && width === this.viewportWidth && height === this.viewportHeight && pixelRatio === this.appliedPixelRatio) {
       return;
@@ -736,6 +739,10 @@ export class ArenaApp {
     }
     if (this.lastStageSnap) {
       this.combatHud.update(this.lastStageSnap.p1Combat, this.lastStageSnap.p2Combat);
+      const c = this.localPlayer === 'p1' ? this.lastStageSnap.p1Combat : this.lastStageSnap.p2Combat;
+      const atkFrac = this.localPlayer === 'p1' ? c.earthshatterCd / 5.0 : c.boltCd / 1.8;
+      const spFrac = this.localPlayer === 'p1' ? 0 : c.pulseCd / 4.0;
+      this.touchControls.setCooldowns(atkFrac, spFrac);
     }
     this.bursts.update(simDt);
 
@@ -845,6 +852,17 @@ export class ArenaApp {
   private updateTelemetry(): void {
     const metrics = this.rendererHost.metrics;
     const fps = this.stats.fps;
+    // Automatically step down pixel ratio if sustained FPS drops below 24 on heavy scenes.
+    if (this.bootComplete && fps > 0 && fps < 24 && this.autoDprCap > 1) {
+      this.lowFpsStreak += 1;
+      if (this.lowFpsStreak >= 3) {
+        this.lowFpsStreak = 0;
+        this.autoDprCap = Math.max(1, Math.round((this.autoDprCap - 0.25) * 100) / 100);
+        this.applyViewport(true);
+      }
+    } else if (fps >= 30) {
+      this.lowFpsStreak = 0;
+    }
     this.hud.setTelemetry({ fps, drawCalls: metrics.drawCalls, triangles: metrics.triangles });
     this.dev.updateTelemetry({ fps, frameMs: this.stats.frameMs, drawCalls: metrics.drawCalls, triangles: metrics.triangles });
     this.debug.fps = Math.round(fps * 10) / 10;

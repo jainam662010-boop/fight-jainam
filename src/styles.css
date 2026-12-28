@@ -1815,3 +1815,79 @@ body {
     font-size: 10px !important;
   }
 }
+
+/* --- Phase 1: 100dvh, Fullscreen Resize, Landscape Rotate Prompt & Cooldown Rings --- */
+html,
+body,
+#app,
+.stage,
+.stage__canvas {
+  height: 100dvh;
+  max-height: 100dvh;
+  overscroll-behavior: none;
+}
+
+.mbtn {
+  position: relative;
+  overflow: hidden;
+  --cd: 0deg;
+}
+
+.mbtn.is-cooling::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(rgba(4, 10, 18, 0.72) var(--cd), transparent 0deg);
+  pointer-events: none;
+}
+
+.mbtn.is-cooling {
+  opacity: 0.78;
+}
+
+.rotate-guard {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 14px;
+  background: rgba(6, 12, 20, 0.96);
+  color: #e8f4ff;
+  font-family: system-ui, -apple-system, sans-serif;
+  text-align: center;
+  padding: 24px;
+}
+
+.rotate-guard__icon {
+  width: 48px;
+  height: 48px;
+  border: 3px solid #7bd6ff;
+  border-radius: 10px;
+  animation: rotate-phone 1.8s ease-in-out infinite;
+}
+
+.rotate-guard__title {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.rotate-guard__sub {
+  font-size: 13px;
+  color: rgba(210, 232, 255, 0.74);
+}
+
+@keyframes rotate-phone {
+  0%, 20% { transform: rotate(0deg); }
+  60%, 100% { transform: rotate(-90deg); }
+}
+
+@media (orientation: portrait) and (pointer: coarse), (orientation: portrait) and (max-width: 600px) {
+  .rotate-guard {
+    display: flex;
+  }
+}
