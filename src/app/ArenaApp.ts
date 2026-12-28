@@ -200,7 +200,7 @@ export class ArenaApp {
       onStartLocal: (mapId) => {
         this.setMap(mapId);
         this.resetMatch();
-        this.onSkipIntro();
+        this.startIntroSweep();
         this.startCountdown();
       },
       onSelectMap: (mapId) => this.setMap(mapId),
@@ -394,6 +394,13 @@ export class ArenaApp {
     this.input.setCameraYaw(this.smartCamera.baseYaw);
   }
 
+  private startIntroSweep(): void {
+    this.introActive = !this.reducedMotion;
+    this.introElapsed = 0;
+    this.hud.setIntroActive(this.introActive);
+    this.mouseOrbitEnabled = false;
+  }
+
   private startCountdown(): void {
     this.countdownTimer = 2.1;
     this.lastCountdownLabel = '';
@@ -530,7 +537,10 @@ export class ArenaApp {
     }
     if (this.isDragging && Math.hypot(e.clientX - this.pointerDownX, e.clientY - this.pointerDownY) < 6) {
       this.sound.unlock();
-      if (this.pointerDownBtn === 0) this.input.queueAction('p1', 'light');
+      if (this.pointerDownBtn === 0) {
+        const target = this.network.role === 'guest' ? 'p1' : this.localPlayer;
+        this.input.queueAction(target, 'light');
+      }
     }
     this.isDragging = false;
     this.pointerDownBtn = -1;
@@ -780,9 +790,10 @@ export class ArenaApp {
         }
       } else {
         this.simClock.advance(simDt, (fixedDt, tick) => {
-          const p1Cmd = this.input.sample('p1');
+          let p1Cmd: PlayerInputCommand;
           let p2Cmd: PlayerInputCommand;
           if (this.network.role === 'host') {
+            p1Cmd = this.input.sample('p1');
             // Online host: NEVER let local keyboard/mouse control P2!
             // Keep continuous movement held smoothly between packets; consume edge actions once.
             const remote = this.latestRemoteInput ?? createEmptyCommand();
@@ -796,7 +807,12 @@ export class ArenaApp {
               power: false,
               spin: false,
             };
+          } else if (this.localPlayer === 'p2') {
+            // Local play as Brute (p2): WASD/mouse/touch drive Brute directly!
+            p2Cmd = this.input.sample('p1');
+            p1Cmd = this.input.sample('p2');
           } else {
+            p1Cmd = this.input.sample('p1');
             p2Cmd = this.input.sample('p2');
           }
           this.lastStageSnap = this.stageChars.stepSimulation(p1Cmd, p2Cmd, this.sceneTime, fixedDt);

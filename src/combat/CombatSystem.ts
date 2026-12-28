@@ -466,7 +466,20 @@ export class CombatSystem {
         const { groundY } = this.pendingSlash;
         this.pendingSlash = null;
         if (!this.koWinner) {
-          this.spawnSlashArc(p1Rig, groundY, '#ffe4a8', 1.15);
+          if (this.p1Archetype === 'silva') {
+            // Distinct Dr. Fate / Steel Magic dual crescent + mini golden Mandala on every slash!
+            this.spawnSlashArc(p1Rig, groundY, '#ffcf54', 1.25);
+            this.spawnSlashArc(p1Rig, groundY + 0.14, '#7beeff', 0.95);
+            this.spawnFateMandala(
+              p1Rig.root.position.x + Math.sin(p1Rig.locomotion.facingAngle) * 1.45,
+              groundY + 1.15,
+              p1Rig.root.position.z + Math.cos(p1Rig.locomotion.facingAngle) * 1.45,
+              p1Rig.locomotion.facingAngle,
+              0.78,
+            );
+          } else {
+            this.spawnSlashArc(p1Rig, groundY, '#ffe4a8', 1.15);
+          }
           const dx = p2Rig.root.position.x - p1Rig.root.position.x;
           const dz = p2Rig.root.position.z - p1Rig.root.position.z;
           const dist = Math.hypot(dx, dz);
