@@ -266,6 +266,14 @@ export class ArenaApp {
         const at = this.stageChars.p2.root.position.clone().set(ev.x, ev.y, ev.z);
         this.bursts.spawn(at, 0xff2b55, 54, 5.8, 0.13, 0.65);
         this.bursts.spawn(at, 0xffb3c1, 24, 3.8, 0.11, 0.50, 2.0);
+      } else if (ev.kind === 'slash') {
+        this.sound.play('sword_hit', 0.85);
+        this.hitStop.hit(0.06);
+        this.cameraFeel.shake(0.32);
+        this.cameraFeel.punch(2.0);
+        const at = this.stageChars.p2.root.position.clone().set(ev.x, ev.y, ev.z);
+        this.bursts.spawn(at, 0xffe099, 28, 5.2, 0.09, 0.36);
+        this.bursts.spawn(at, 0xffffff, 14, 6.2, 0.07, 0.24);
       } else {
         this.sound.play('bolt_hit', 0.8);
         this.hitStop.hit(0.06);

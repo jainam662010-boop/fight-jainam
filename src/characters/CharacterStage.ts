@@ -111,7 +111,9 @@ export class CharacterStage {
     // Player 1 discrete actions (attacks always face the opponent; dodge cancels recovery)
     if (p1Cmd.light) {
       this.p1.facePoint(this.p2.locomotion.x, this.p2.locomotion.z);
-      this.combat.triggerEarthshatter(this.p1, this.arena.ice.topY);
+      if (!this.combat.triggerEarthshatter(this.p1, this.arena.ice.topY)) {
+        this.combat.triggerQuickSlash(this.p1, this.p2, this.arena.ice.topY);
+      }
     }
     if (p1Cmd.guard && !this.combat.p1.guarding) {
       this.p1.facePoint(this.p2.locomotion.x, this.p2.locomotion.z);

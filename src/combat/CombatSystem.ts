@@ -1,9 +1,11 @@
 import {
+  AdditiveBlending,
   DoubleSide,
   Group,
   Mesh,
   MeshBasicMaterial,
   PlaneGeometry,
+  PointLight,
   RingGeometry,
   SphereGeometry,
   Vector3,
@@ -78,7 +80,7 @@ interface Projectile {
  * - Shared HP, stamina, cooldowns, 0.20s dodge i-frames, single-hit-per-attack enforcement.
  */
 export interface CombatImpactEvent {
-  readonly kind: 'earthshatter' | 'pulse' | 'bolt' | 'parry';
+  readonly kind: 'earthshatter' | 'pulse' | 'bolt' | 'parry' | 'slash';
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -98,14 +100,65 @@ export class CombatSystem {
   private readonly projectiles: Projectile[] = [];
 
   private readonly ringGeo = new RingGeometry(0.84, 1.0, 40);
+  private readonly slashArcGeo = new RingGeometry(1.1, 2.35, 24, 1, -Math.PI * 0.42, Math.PI * 0.84);
   private readonly sphereGeo = new SphereGeometry(0.24, 14, 10);
   private readonly trailGeo = new SphereGeometry(0.14, 10, 8);
   private readonly crackBarGeo = new PlaneGeometry(1.0, 0.14);
+  private readonly flashLight = new PointLight('#ffaa55', 0, 14, 1.8);
+  private quickSlashCd = 0;
 
   constructor() {
     this.group.name = 'combat_fx';
     this.p1 = this.makeStats();
     this.p2 = this.makeStats();
+    this.group.add(this.flashLight);
+  }
+
+  private flareLight(x: number, y: number, z: number, color: string, intensity = 16): void {
+    this.flashLight.color.set(color);
+    this.flashLight.position.set(x, y + 0.8, z);
+    this.flashLight.intensity = intensity;
+  }
+
+  private spawnSlashArc(rig: CharacterRig, groundY: number, color: string, scale = 1.0): void {
+    const mat = new MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.92,
+      side: DoubleSide,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const mesh = new Mesh(this.slashArcGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.rotation.z = rig.locomotion.facingAngle - Math.PI / 2;
+    mesh.position.set(rig.root.position.x, groundY + 1.12, rig.root.position.z);
+    mesh.scale.setScalar(scale);
+    this.group.add(mesh);
+    this.waves.push({ mesh, mat, elapsed: 0, duration: 0.24, maxRadius: scale * 1.35 });
+  }
+
+  /** Fast melee sword slash usable while Earthshatter is on cooldown (keeps combat snappy!). */
+  triggerQuickSlash(p1: CharacterRig, p2: CharacterRig, groundY: number): boolean {
+    if (this.quickSlashCd > 0 || this.p1.guarding || this.koWinner) return false;
+    this.quickSlashCd = 0.65;
+    p1.triggerMove('light');
+    this.spawnSlashArc(p1, groundY, '#ffe4a8', 1.15);
+
+    const dx = p2.root.position.x - p1.root.position.x;
+    const dz = p2.root.position.z - p1.root.position.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist <= 3.7) {
+      const nx = dist > 0.01 ? dx / dist : Math.sin(p1.locomotion.facingAngle);
+      const nz = dist > 0.01 ? dz / dist : Math.cos(p1.locomotion.facingAngle);
+      p2.applyKnockback(nx * 4.4, nz * 4.4);
+      this.applyDamage(this.p2, 12, '-12 SLASH', p2, p1, 'p2', 'p1');
+      this.flareLight(p2.root.position.x, groundY + 0.9, p2.root.position.z, '#ffdd88', 14);
+      this.onImpact?.({ kind: 'slash', x: p2.root.position.x, y: groundY + 1.0, z: p2.root.position.z });
+    } else {
+      this.setBanner(this.p1, 'SLASH');
+    }
+    return true;
   }
 
   private makeStats(): FighterStats {
@@ -131,6 +184,8 @@ export class CombatSystem {
     Object.assign(this.p1, this.makeStats());
     Object.assign(this.p2, this.makeStats());
     this.koWinner = null;
+    this.quickSlashCd = 0;
+    this.flashLight.intensity = 0;
     for (const t of this.telegraphs) this.group.remove(t.mesh);
     for (const w of this.waves) this.group.remove(w.mesh);
     for (const c of this.cracks) this.group.remove(c.group);
@@ -352,6 +407,12 @@ export class CombatSystem {
 
   update(delta: number, p1Rig: CharacterRig, p2Rig: CharacterRig): void {
     const dt = Math.min(delta, 0.1);
+    this.quickSlashCd = Math.max(0, this.quickSlashCd - dt);
+    if (this.flashLight.intensity > 0.1) {
+      this.flashLight.intensity *= Math.exp(-14 * dt);
+    } else {
+      this.flashLight.intensity = 0;
+    }
 
     for (const s of [this.p1, this.p2]) {
       s.earthshatterCd = Math.max(0, s.earthshatterCd - dt);
@@ -384,6 +445,9 @@ export class CombatSystem {
         if (t.kind === 'earthshatter') {
           this.spawnBranchingCrack(t.x, t.y, t.z);
           this.spawnShockwave(t.x, t.y, t.z, '#ffaa44', t.radius * 1.15);
+          this.spawnShockwave(t.x, t.y + 0.04, t.z, '#dff4ff', t.radius * 1.48);
+          this.spawnSlashArc(p1Rig, t.y, '#ffbe55', 1.35);
+          this.flareLight(t.x, t.y, t.z, '#ff9933', 24);
           this.onImpact?.({ kind: 'earthshatter', x: t.x, y: t.y + 0.1, z: t.z });
           const dx = p2Rig.root.position.x - t.x;
           const dz = p2Rig.root.position.z - t.z;
@@ -396,6 +460,8 @@ export class CombatSystem {
           }
         } else {
           this.spawnShockwave(t.x, t.y, t.z, '#ff2b55', t.radius * 1.12);
+          this.spawnShockwave(t.x, t.y + 0.05, t.z, '#ff9bb0', t.radius * 1.45);
+          this.flareLight(t.x, t.y, t.z, '#ff2255', 22);
           this.onImpact?.({ kind: 'pulse', x: t.x, y: t.y + 0.25, z: t.z });
           const dx = p1Rig.root.position.x - t.x;
           const dz = p1Rig.root.position.z - t.z;
