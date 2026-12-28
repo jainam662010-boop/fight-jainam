@@ -18,49 +18,26 @@ export class CombatHud {
 
   constructor(parent: HTMLElement, onReset: () => void) {
     this.root = document.createElement('div');
-    this.root.style.cssText = [
-      'position:fixed',
-      'top:10px',
-      'left:50%',
-      'transform:translateX(-50%)',
-      'display:flex',
-      'align-items:flex-start',
-      'gap:10px',
-      'z-index:25',
-      'pointer-events:none',
-      'width:min(410px, 38vw)',
-      'font-family:system-ui,-apple-system,sans-serif',
-    ].join(';');
-
+  this.root.className = 'combat-hud';
     this.root.innerHTML = `
-      <div style="flex:1;background:rgba(12,20,30,.72);backdrop-filter:blur(8px);border:1px solid rgba(140,210,255,.28);border-radius:10px;padding:8px 12px;color:#eaf6ff">
-        <div style="display:flex;justify-content:space-between;font-size:11px;letter-spacing:.08em;font-weight:700;margin-bottom:5px">
-          <span>PALADIN (P1)</span><span data-p1-hp-text>100</span>
+      <div class="chud-card chud-card--p1">
+        <div class="chud-row">
+          <span>PALADIN</span><span data-p1-hp-text>100</span>
         </div>
-        <div style="height:10px;background:rgba(255,255,255,.12);border-radius:99px;overflow:hidden;margin-bottom:4px">
-          <div data-p1-hp style="height:100%;width:100%;background:linear-gradient(90deg,#32b5ff,#7be6ff);transition:width .12s"></div>
-        </div>
-        <div style="height:5px;background:rgba(255,255,255,.10);border-radius:99px;overflow:hidden">
-          <div data-p1-stam style="height:100%;width:100%;background:#6ef2a2;transition:width .08s"></div>
-        </div>
-        <div data-p1-banner style="min-height:14px;font-size:11px;font-weight:800;color:#ffd06b;margin-top:4px;letter-spacing:.06em"></div>
+        <div class="chud-bar"><div data-p1-hp class="chud-fill chud-fill--p1"></div></div>
+        <div class="chud-stam"><div data-p1-stam class="chud-sfill chud-sfill--p1"></div></div>
+        <div data-p1-banner class="chud-banner chud-banner--p1"></div>
       </div>
 
-      <button data-reset-match type="button" style="pointer-events:auto;align-self:center;background:rgba(14,22,34,.82);color:#e7f3ff;border:1px solid rgba(255,255,255,.24);border-radius:8px;padding:7px 11px;font-size:11px;font-weight:700;letter-spacing:.08em;cursor:pointer">
-        RESET
-      </button>
+      <button data-reset-match type="button" class="chud-reset">RESET</button>
 
-      <div style="flex:1;background:rgba(24,14,18,.72);backdrop-filter:blur(8px);border:1px solid rgba(255,140,120,.30);border-radius:10px;padding:8px 12px;color:#fff0ec">
-        <div style="display:flex;justify-content:space-between;gap:8px;white-space:nowrap;font-size:11px;letter-spacing:.08em;font-weight:700;margin-bottom:5px">
-          <span data-p2-hp-text>100</span><span>BRUTE (P2)</span>
+      <div class="chud-card chud-card--p2">
+        <div class="chud-row">
+          <span data-p2-hp-text>100</span><span>BRUTE</span>
         </div>
-        <div style="height:10px;background:rgba(255,255,255,.12);border-radius:99px;overflow:hidden;margin-bottom:4px">
-          <div data-p2-hp style="height:100%;width:100%;margin-left:auto;background:linear-gradient(90deg,#ff6a45,#d6183a);transition:width .12s"></div>
-        </div>
-        <div style="height:5px;background:rgba(255,255,255,.10);border-radius:99px;overflow:hidden">
-          <div data-p2-stam style="height:100%;width:100%;margin-left:auto;background:#ffd06b;transition:width .08s"></div>
-        </div>
-        <div data-p2-banner style="min-height:14px;font-size:11px;font-weight:800;color:#ff8ea1;margin-top:4px;text-align:right;letter-spacing:.06em"></div>
+        <div class="chud-bar"><div data-p2-hp class="chud-fill chud-fill--p2"></div></div>
+        <div class="chud-stam"><div data-p2-stam class="chud-sfill chud-sfill--p2"></div></div>
+        <div data-p2-banner class="chud-banner chud-banner--p2"></div>
       </div>
     `;
 

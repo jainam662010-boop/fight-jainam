@@ -194,6 +194,15 @@ export class ArenaApp {
         this.onSkipIntro();
       },
       onSelectMap: (mapId) => this.setMap(mapId),
+      onSelectFighter: (fighter) => {
+        this.stageChars.setActiveCharacter(fighter);
+        this.smartCamera.setLocalSide(fighter);
+        this.smartCamera.reset();
+        this.input.setCameraYaw(this.smartCamera.baseYaw);
+        const rig = fighter === 'p1' ? this.stageChars.p1 : this.stageChars.p2;
+        rig.playVictory();
+        this.sound.play(fighter === 'p1' ? 'swing' : 'bolt_cast', 0.85);
+      },
       onSelectQuality: (level) => this.quality.set(level),
       onToggleMute: () => {
         this.sound.setMuted(!this.sound.isMuted);

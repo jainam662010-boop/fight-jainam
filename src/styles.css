@@ -1631,3 +1631,157 @@ body {
     transform: translateX(250%);
   }
 }
+
+/* --- Crisp Responsive Combat HUD (Desktop + Phone Landscape) --- */
+.combat-hud {
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  z-index: 25;
+  pointer-events: none;
+  width: min(440px, 42vw);
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.chud-card {
+  flex: 1;
+  min-width: 0;
+  border-radius: 10px;
+  padding: 7px 10px;
+  backdrop-filter: blur(8px);
+}
+
+.chud-card--p1 {
+  background: rgba(12, 20, 30, 0.78);
+  border: 1px solid rgba(140, 210, 255, 0.32);
+  color: #eaf6ff;
+}
+
+.chud-card--p2 {
+  background: rgba(24, 14, 18, 0.78);
+  border: 1px solid rgba(255, 140, 120, 0.34);
+  color: #fff0ec;
+}
+
+.chud-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  margin-bottom: 4px;
+}
+
+.chud-bar {
+  height: 9px;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 99px;
+  overflow: hidden;
+  margin-bottom: 3px;
+}
+
+.chud-fill {
+  height: 100%;
+  width: 100%;
+  transition: width 0.12s;
+}
+
+.chud-fill--p1 {
+  background: linear-gradient(90deg, #32b5ff, #7be6ff);
+}
+
+.chud-fill--p2 {
+  margin-left: auto;
+  background: linear-gradient(90deg, #ff6a45, #d6183a);
+}
+
+.chud-stam {
+  height: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.chud-sfill {
+  height: 100%;
+  width: 100%;
+  transition: width 0.08s;
+}
+
+.chud-sfill--p1 {
+  background: #6ef2a2;
+}
+
+.chud-sfill--p2 {
+  margin-left: auto;
+  background: #ffd06b;
+}
+
+.chud-banner {
+  min-height: 13px;
+  font-size: 10px;
+  font-weight: 800;
+  margin-top: 3px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.chud-banner--p1 {
+  color: #ffd06b;
+}
+
+.chud-banner--p2 {
+  color: #ff8ea1;
+  text-align: right;
+}
+
+.chud-reset {
+  pointer-events: auto;
+  align-self: center;
+  background: rgba(14, 22, 34, 0.85);
+  color: #e7f3ff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.fighter-card {
+  cursor: pointer;
+  color: #edf6ff;
+  font-family: inherit;
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.fighter-card.is-selected {
+  transform: translateY(-2px);
+  border-color: #ffd06b !important;
+  box-shadow: 0 0 0 2px rgba(255, 208, 107, 0.32), 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+
+@media (pointer: coarse), (max-width: 960px), (max-height: 500px) {
+  .combat-hud {
+    width: min(560px, calc(100vw - 110px)) !important;
+    left: calc(12px + env(safe-area-inset-left, 0px)) !important;
+    transform: none !important;
+    top: calc(8px + env(safe-area-inset-top, 0px)) !important;
+  }
+  .chud-card {
+    padding: 5px 8px !important;
+  }
+  .chud-row {
+    font-size: 10px !important;
+  }
+  .chud-bar {
+    height: 7px !important;
+  }
+}

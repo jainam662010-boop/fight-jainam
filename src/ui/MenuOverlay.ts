@@ -7,6 +7,7 @@ export type MenuScreen = 'hidden' | 'title' | 'room' | 'select' | 'pause';
 export interface MenuCallbacks {
   onStartLocal(mapId: MapId): void;
   onSelectMap(mapId: MapId): void;
+  onSelectFighter(fighter: 'p1' | 'p2'): void;
   onSelectQuality(level: QualityLevel): void;
   onToggleMute(): boolean;
   onVolumeChange(volume: number): void;
@@ -35,6 +36,7 @@ export class MenuOverlay {
   private readonly pauseBtn: HTMLButtonElement;
   private screen: MenuScreen = 'hidden';
   private selectedMap: MapId = 'frostspire';
+  private selectedFighter: 'p1' | 'p2' = 'p1';
   private selectedQuality: QualityLevel = 'medium';
   private muted = false;
   private volume = 0.72;
@@ -199,22 +201,24 @@ export class MenuOverlay {
       const p2 = GAME_CHARACTERS.p2;
       this.backdrop.innerHTML = `
         <div class="menu-card menu-card--wide">
-          <div class="menu-eyebrow">SELECT ARENA &amp; FIGHTERS</div>
+          <div class="menu-eyebrow">PICK YOUR FIGHTER &amp; ARENA</div>
           <div class="fighter-grid">
-            <div class="fighter-card">
-              <div class="fighter-card__tag">P1</div>
+            <button type="button" class="fighter-card ${this.selectedFighter === 'p1' ? 'is-selected' : ''}" data-pick="p1">
+              <div class="fighter-card__tag">${this.selectedFighter === 'p1' ? 'SELECTED ✓' : 'TAP TO PICK'}</div>
               <div class="fighter-card__name">${p1.name}</div>
               <div class="fighter-stat">HP <span>${p1.maxHp}</span></div>
               <div class="fighter-stat">SPD <span>${p1.runSpeed.toFixed(1)}</span></div>
-              <div class="fighter-stat">STYLE <span>Sword &amp; Guard</span></div>
-            </div>
-            <div class="fighter-card fighter-card--p2">
-              <div class="fighter-card__tag">P2</div>
+              <div class="fighter-stat">WEAPON <span>Greatsword</span></div>
+              <div class="fighter-stat">POWERS <span>Slash · Earthshatter · Guard</span></div>
+            </button>
+            <button type="button" class="fighter-card fighter-card--p2 ${this.selectedFighter === 'p2' ? 'is-selected' : ''}" data-pick="p2">
+              <div class="fighter-card__tag">${this.selectedFighter === 'p2' ? 'SELECTED ✓' : 'TAP TO PICK'}</div>
               <div class="fighter-card__name">${p2.name}</div>
               <div class="fighter-stat">HP <span>${p2.maxHp}</span></div>
               <div class="fighter-stat">SPD <span>${p2.runSpeed.toFixed(1)}</span></div>
-              <div class="fighter-stat">STYLE <span>Bolt &amp; Pulse</span></div>
-            </div>
+              <div class="fighter-stat">WEAPON <span>Runic Fist</span></div>
+              <div class="fighter-stat">POWERS <span>Bolt · Pulse · Roar</span></div>
+            </button>
           </div>
           <div class="arena-pills">
             ${MAP_IDS.map((id) => `
@@ -225,20 +229,34 @@ export class MenuOverlay {
           </div>
           <div class="menu-row">
             <button type="button" class="menu-btn" data-sel="back">BACK</button>
-            <button type="button" class="menu-btn menu-btn--primary" data-sel="fight">FIGHT!</button>
+            <button type="button" class="menu-btn menu-btn--primary" data-sel="fight">READY · FIGHT!</button>
           </div>
         </div>
       `;
+      this.backdrop.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.pick as 'p1' | 'p2';
+          this.selectedFighter = id;
+          this.callbacks.onMenuClick();
+          this.callbacks.onSelectFighter(id);
+          this.render();
+        });
+      });
       this.backdrop.querySelectorAll<HTMLButtonElement>('[data-sel-map]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const mapId = btn.dataset.selMap as MapId;
           this.selectedMap = mapId;
+          this.callbacks.onMenuClick();
           this.callbacks.onSelectMap(mapId);
           this.render();
         });
       });
-      this.backdrop.querySelector('[data-sel="back"]')?.addEventListener('click', () => this.show('title'));
+      this.backdrop.querySelector('[data-sel="back"]')?.addEventListener('click', () => {
+        this.callbacks.onMenuClick();
+        this.show('title');
+      });
       this.backdrop.querySelector('[data-sel="fight"]')?.addEventListener('click', () => {
+        this.callbacks.onMenuClick();
         this.show('hidden');
         this.callbacks.onStartLocal(this.selectedMap);
       });

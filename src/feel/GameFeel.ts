@@ -110,10 +110,10 @@ export class Bursts {
     geo.setAttribute('position', this.posAttr);
     geo.setAttribute('color', this.colAttr);
     const mat = new PointsMaterial({
-      size: 0.14,
+      size: 0.24,
       vertexColors: true,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.96,
       blending: AdditiveBlending,
       depthWrite: false,
     });
