@@ -6,7 +6,7 @@ import { CAMERA_RIG } from '../camera/cameraRig';
 import { SmartArenaCamera } from '../camera/SmartArenaCamera';
 import { CharacterStage, type CharacterStageSnapshot } from '../characters/CharacterStage';
 import { FixedStepClock } from '../core/FixedStepClock';
-import type { PlayerInputCommand } from '../core/InputCommand';
+import { createEmptyCommand, type PlayerInputCommand } from '../core/InputCommand';
 import { PeerJsAdapter } from '../core/PeerJsAdapter';
 import type { MatchSimSnapshot } from '../core/SimulationState';
 import { InputManager } from '../core/InputManager';
@@ -71,6 +71,7 @@ export class ArenaApp {
   private readonly network = new PeerJsAdapter();
   private latestRemoteInput: PlayerInputCommand | null = null;
   private latestRemoteSnapshot: MatchSimSnapshot | null = null;
+  private guestSendAccum = 0;
   private lastStageSnap: CharacterStageSnapshot | null = null;
   private readonly hud: Hud;
   private readonly menu: MenuOverlay;
@@ -619,9 +620,16 @@ export class ArenaApp {
     // Drive authoritative simulation at a fixed 60 Hz strictly via PlayerInputCommands.
     if (!this.paused) {
       if (this.network.role === 'guest') {
-        // Guest sends local input (controls P2 on host) and smoothly reconciles snapshots.
+        // Guest sends local input (controls P2 on host) throttled to ~30 Hz (immediate on action press)
+        // and smoothly reconciles snapshots.
         const localCmd = this.input.sample('p1');
-        this.network.sendGuestInput(localCmd);
+        this.guestSendAccum += rawDelta;
+        const hasAction =
+          localCmd.light || localCmd.heavy || localCmd.roll || localCmd.slide || localCmd.power || localCmd.spin;
+        if (hasAction || this.guestSendAccum >= 0.033) {
+          this.guestSendAccum = 0;
+          this.network.sendGuestInput(localCmd);
+        }
         if (this.latestRemoteSnapshot) {
           if (this.latestRemoteSnapshot.mapId !== this.activeMap) {
             this.setMap(this.latestRemoteSnapshot.mapId);
@@ -632,11 +640,24 @@ export class ArenaApp {
       } else {
         this.simClock.advance(simDt, (fixedDt, tick) => {
           const p1Cmd = this.input.sample('p1');
-          const p2Cmd =
-            this.network.role === 'host' && this.latestRemoteInput
-              ? this.latestRemoteInput
-              : this.input.sample('p2');
-          if (this.network.role === 'host') this.latestRemoteInput = null;
+          let p2Cmd: PlayerInputCommand;
+          if (this.network.role === 'host') {
+            // Online host: NEVER let local keyboard/mouse control P2!
+            // Keep continuous movement held smoothly between packets; consume edge actions once.
+            const remote = this.latestRemoteInput ?? createEmptyCommand();
+            p2Cmd = remote;
+            this.latestRemoteInput = {
+              ...remote,
+              light: false,
+              heavy: false,
+              roll: false,
+              slide: false,
+              power: false,
+              spin: false,
+            };
+          } else {
+            p2Cmd = this.input.sample('p2');
+          }
           this.lastStageSnap = this.stageChars.stepSimulation(p1Cmd, p2Cmd, this.sceneTime, fixedDt);
           if (this.network.role === 'host' && tick % 2 === 0) {
             this.network.sendHostSnapshot(this.stageChars.getSnapshot(tick, this.sceneTime, this.activeMap));
