@@ -2,25 +2,45 @@ import { Vector3, type PerspectiveCamera } from 'three';
 import type { MapId } from '../arena/maps';
 
 export type LocalCameraSide = 'p1' | 'p2';
+export type CameraMode = 'behind' | 'side';
 
 /**
- * Dynamic framing camera that keeps both fighters comfortably visible,
- * clamps safely away from arena walls/pillars so it never clips through scenery,
- * and supports flipped perspective for P2 online play.
+ * Third-person duel camera with two modes:
+ * - 'behind' (default): Fixed cinematic camera behind the local player looking toward the opponent.
+ * - 'side': Classic wide arena view keeping both fighters visible.
  */
 export class SmartArenaCamera {
   private readonly target = new Vector3(0, 1.35, 0);
   private readonly desiredPos = new Vector3();
   private readonly desiredTarget = new Vector3();
   private localSide: LocalCameraSide = 'p1';
+  private mode: CameraMode = 'behind';
+  private currentYaw = 0;
   private initialized = false;
 
   setLocalSide(side: LocalCameraSide): void {
     this.localSide = side;
+    this.initialized = false;
   }
 
+  setMode(mode: CameraMode): void {
+    this.mode = mode;
+    this.initialized = false;
+  }
+
+  toggleMode(): CameraMode {
+    this.mode = this.mode === 'behind' ? 'side' : 'behind';
+    this.initialized = false;
+    return this.mode;
+  }
+
+  get currentMode(): CameraMode {
+    return this.mode;
+  }
+
+  /** Yaw of the camera look direction so WASD / joystick always move relative to screen! */
   get baseYaw(): number {
-    return this.localSide === 'p1' ? 0 : Math.PI;
+    return this.currentYaw;
   }
 
   reset(): void {
@@ -36,11 +56,68 @@ export class SmartArenaCamera {
     dt: number,
   ): void {
     const safeAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : 16 / 9;
+
+    if (this.mode === 'behind') {
+      const me = this.localSide === 'p1' ? p1Pos : p2Pos;
+      const foe = this.localSide === 'p1' ? p2Pos : p1Pos;
+      const dx = foe.x - me.x;
+      const dz = foe.z - me.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const fx = dx / len;
+      const fz = dz / len;
+      // Right vector for slight over-the-shoulder offset so your fighter doesn't block the enemy!
+      const rx = -fz;
+      const rz = fx;
+
+      const backDist = safeAspect < 1 ? 6.2 : 5.4;
+      const height = safeAspect < 1 ? 3.2 : 2.65;
+      const shoulderOffset = 0.85;
+
+      this.desiredPos.set(
+        me.x - fx * backDist + rx * shoulderOffset,
+        me.y + height,
+        me.z - fz * backDist + rz * shoulderOffset,
+      );
+
+      // Clamp inside arena radius so behind-player camera never clips behind walls/pillars!
+      const maxR = mapId === 'war-arena' ? 11.4 : 15.8;
+      const pr = Math.hypot(this.desiredPos.x, this.desiredPos.z);
+      if (pr > maxR) {
+        this.desiredPos.x = (this.desiredPos.x / pr) * maxR;
+        this.desiredPos.z = (this.desiredPos.z / pr) * maxR;
+      }
+
+      // Look ahead past your fighter straight at the opponent.
+      this.desiredTarget.set(
+        me.x * 0.25 + foe.x * 0.75,
+        Math.max(1.25, foe.y + 1.35),
+        me.z * 0.25 + foe.z * 0.75,
+      );
+
+      // Match camera yaw so forward input (W / joystick up) always runs straight toward foe!
+      this.currentYaw = Math.atan2(-fx, -fz);
+
+      if (!this.initialized) {
+        this.target.copy(this.desiredTarget);
+        camera.position.copy(this.desiredPos);
+        this.initialized = true;
+      } else {
+        const k = 1 - Math.exp(-7.5 * Math.min(dt, 0.1));
+        this.target.lerp(this.desiredTarget, k);
+        camera.position.lerp(this.desiredPos, k);
+      }
+
+      camera.aspect = safeAspect;
+      camera.fov = safeAspect < 1 ? 58 : 52;
+      camera.lookAt(this.target);
+      camera.updateProjectionMatrix();
+      return;
+    }
+
+    // Classic side arena camera (keeps both fighters framed from a distance).
     const midX = (p1Pos.x + p2Pos.x) * 0.5;
     const midZ = (p1Pos.z + p2Pos.z) * 0.5;
     const separation = Math.hypot(p1Pos.x - p2Pos.x, p1Pos.z - p2Pos.z);
-
-    // Keep distance generous when fighters spread out and tighter in close duels.
     const portraitBoost = safeAspect < 1 ? 1.35 : 1.0;
     const baseDist = mapId === 'frostspire' ? 14.5 : 15.8;
     const dist = Math.min(
@@ -48,15 +125,13 @@ export class SmartArenaCamera {
       Math.max(baseDist, (baseDist * 0.68 + separation * 0.78) * portraitBoost),
     );
     const height = mapId === 'frostspire' ? 5.6 + dist * 0.24 : 5.4 + dist * 0.24;
-
-    // On Sundered Sanctum, aim straight through the 60-deg pillar gap (PI/6).
     const baseAzimuth = mapId === 'war-arena' ? Math.PI / 6 : 0;
     const sideOffset = this.localSide === 'p2' ? Math.PI : 0;
     const az = baseAzimuth + sideOffset;
+    this.currentYaw = az;
 
     const clampedMidX = Math.max(-5.5, Math.min(5.5, midX * 0.55));
     const clampedMidZ = Math.max(-3.5, Math.min(3.5, midZ * 0.45));
-
     this.desiredTarget.set(clampedMidX, 1.35, clampedMidZ);
     this.desiredPos.set(
       clampedMidX + Math.sin(az) * dist,
@@ -73,7 +148,6 @@ export class SmartArenaCamera {
       this.target.lerp(this.desiredTarget, k);
       camera.position.lerp(this.desiredPos, k);
     }
-
     camera.aspect = safeAspect;
     camera.fov = safeAspect < 1 ? 50 : mapId === 'war-arena' ? 44 : 42;
     camera.lookAt(this.target);

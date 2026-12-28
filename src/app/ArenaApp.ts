@@ -131,6 +131,12 @@ export class ArenaApp {
     this.applyCameraPose();
   };
   private readonly onSkipIntroKey = (event: KeyboardEvent): void => {
+    this.sound.unlock();
+    if (event.code === 'KeyC' && !this.introActive) {
+      this.mouseOrbitEnabled = false;
+      this.smartCamera.toggleMode();
+      return;
+    }
     if (!this.introActive) return;
     if (event.code === 'Escape' || event.code === 'Space' || event.code === 'Enter') {
       this.onSkipIntro();
@@ -237,28 +243,35 @@ export class ArenaApp {
     this.stageChars.combat.onImpact = (ev) => {
       this.sound.unlock();
       if (ev.kind === 'earthshatter') {
-        this.sound.play('earthshatter', 0.9);
-        this.hitStop.hit(0.10);
-        this.cameraFeel.shake(0.72);
-        this.cameraFeel.punch(4.5);
-        this.bursts.spawn(this.stageChars.p1.root.position.clone().set(ev.x, ev.y, ev.z), 0xe88a28, 48, 5.2, 0.12, 0.72);
-      } else if (ev.kind === 'parry') {
-        this.sound.play('parry', 0.85);
+        this.sound.play('earthshatter', 0.95);
         this.hitStop.hit(0.11);
-        this.cameraFeel.shake(0.42);
-        this.cameraFeel.punch(2.5);
-        this.bursts.spawn(this.stageChars.p1.root.position.clone().set(ev.x, ev.y, ev.z), 0x8beeff, 26, 4.0, 0.08, 0.40);
-      } else if (ev.kind === 'pulse') {
-        this.sound.play('pulse', 0.85);
-        this.hitStop.hit(0.07);
-        this.cameraFeel.shake(0.55);
+        this.cameraFeel.shake(0.82);
+        this.cameraFeel.punch(5.0);
+        const at = this.stageChars.p1.root.position.clone().set(ev.x, ev.y, ev.z);
+        this.bursts.spawn(at, 0xffaa33, 64, 6.2, 0.14, 0.78);
+        this.bursts.spawn(at, 0xd8ecff, 36, 4.2, 0.18, 0.95, 3.5);
+      } else if (ev.kind === 'parry') {
+        this.sound.play('parry', 0.9);
+        this.hitStop.hit(0.12);
+        this.cameraFeel.shake(0.45);
         this.cameraFeel.punch(3.0);
-        this.bursts.spawn(this.stageChars.p2.root.position.clone().set(ev.x, ev.y, ev.z), 0xd6183a, 38, 4.8, 0.10, 0.58);
+        const at = this.stageChars.p1.root.position.clone().set(ev.x, ev.y, ev.z);
+        this.bursts.spawn(at, 0x8beeff, 36, 5.2, 0.10, 0.48);
+        this.bursts.spawn(at, 0xffffff, 18, 6.5, 0.08, 0.28);
+      } else if (ev.kind === 'pulse') {
+        this.sound.play('pulse', 0.9);
+        this.hitStop.hit(0.08);
+        this.cameraFeel.shake(0.62);
+        this.cameraFeel.punch(3.5);
+        const at = this.stageChars.p2.root.position.clone().set(ev.x, ev.y, ev.z);
+        this.bursts.spawn(at, 0xff2b55, 54, 5.8, 0.13, 0.65);
+        this.bursts.spawn(at, 0xffb3c1, 24, 3.8, 0.11, 0.50, 2.0);
       } else {
-        this.sound.play('bolt_hit', 0.75);
-        this.hitStop.hit(0.05);
-        this.cameraFeel.shake(0.24);
-        this.bursts.spawn(this.stageChars.p1.root.position.clone().set(ev.x, ev.y, ev.z), 0xff2b4a, 18, 3.2, 0.08, 0.35);
+        this.sound.play('bolt_hit', 0.8);
+        this.hitStop.hit(0.06);
+        this.cameraFeel.shake(0.30);
+        const at = this.stageChars.p1.root.position.clone().set(ev.x, ev.y, ev.z);
+        this.bursts.spawn(at, 0xff2b4a, 28, 4.2, 0.10, 0.42);
       }
     };
     this.stageChars.combat.onKO = (winner, loser) => {
@@ -677,7 +690,7 @@ export class ArenaApp {
       );
       this.camera.camera.lookAt(mx, 1.15, mz);
     } else {
-      // Dynamic smart camera keeps both fighters visible and avoids scenery clipping.
+      // Dynamic camera (default: fixed behind local player facing opponent; press C to toggle side view).
       const aspect = Math.max(1, this.viewportWidth || window.innerWidth) / Math.max(1, this.viewportHeight || window.innerHeight);
       this.smartCamera.update(
         this.camera.camera,
@@ -687,6 +700,7 @@ export class ArenaApp {
         aspect,
         rawDelta,
       );
+      this.input.setCameraYaw(this.smartCamera.baseYaw);
     }
 
     this.cameraFeel.apply(this.camera.camera, rawDelta);

@@ -1214,14 +1214,40 @@ body {
   }
   .touch-controls--move-only,
   .controls-hint,
-  .quality {
+  .quality,
+  .brand,
+  .telemetry {
     display: none !important;
+  }
+  .pause-fab {
+    top: calc(10px + env(safe-area-inset-top, 0px)) !important;
+    right: calc(10px + env(safe-area-inset-right, 0px)) !important;
+    padding: 8px 14px !important;
+    font-size: 11px !important;
   }
   .map-switcher {
     top: auto !important;
-    bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important;
     left: 50% !important;
-    transform: translateX(-50%) scale(0.84) !important;
+    transform: translateX(-50%) scale(0.78) !important;
+    opacity: 0.85;
+  }
+  .mjoy {
+    width: 116px !important;
+    height: 116px !important;
+    left: calc(14px + env(safe-area-inset-left, 0px)) !important;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .mbtns {
+    grid-template-columns: repeat(2, 68px) !important;
+    gap: 12px !important;
+    right: calc(14px + env(safe-area-inset-right, 0px)) !important;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .mbtn {
+    width: 68px !important;
+    height: 68px !important;
+    font-size: 13px !important;
   }
 }
 
