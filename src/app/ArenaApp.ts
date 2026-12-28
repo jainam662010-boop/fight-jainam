@@ -274,7 +274,16 @@ export class ArenaApp {
         this.input.setTouchMove(x, z);
         this.input.setTouchRun(run);
       },
-      onAction: (action) => this.input.queueAction('p1', action),
+      onAction: (action) => {
+        this.sound.unlock();
+        const target = this.network.role === 'guest' ? 'p1' : this.localPlayer;
+        // Route SP button to the fighter's actual signature power (Pulse on P2, Mandala/Earthshatter on P1).
+        if (action === 'power') {
+          this.input.queueAction(target, this.localPlayer === 'p2' ? 'heavy' : 'light');
+        } else {
+          this.input.queueAction(target, action);
+        }
+      },
       onGuardChange: (active) => this.input.setTouchGuard(active),
     });
     this.input.attach();
@@ -912,15 +921,15 @@ export class ArenaApp {
   private updateTelemetry(): void {
     const metrics = this.rendererHost.metrics;
     const fps = this.stats.fps;
-    // Automatically step down pixel ratio if sustained FPS drops below 24 on heavy scenes.
-    if (this.bootComplete && fps > 0 && fps < 24 && this.autoDprCap > 1) {
+    // Automatically step down pixel ratio only if sustained FPS drops below 20.
+    if (this.bootComplete && fps > 0 && fps < 20 && this.autoDprCap > 1.1) {
       this.lowFpsStreak += 1;
-      if (this.lowFpsStreak >= 3) {
+      if (this.lowFpsStreak >= 4) {
         this.lowFpsStreak = 0;
-        this.autoDprCap = Math.max(1, Math.round((this.autoDprCap - 0.25) * 100) / 100);
+        this.autoDprCap = Math.max(1.1, Math.round((this.autoDprCap - 0.2) * 100) / 100);
         this.applyViewport(true);
       }
-    } else if (fps >= 30) {
+    } else if (fps >= 28) {
       this.lowFpsStreak = 0;
     }
     this.hud.setTelemetry({ fps, drawCalls: metrics.drawCalls, triangles: metrics.triangles });

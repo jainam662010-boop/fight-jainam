@@ -15,7 +15,7 @@ def pack_silva_stone():
         ("walk", os.path.join(root, "Walking.fbx")),
         ("walk_armed", os.path.join(root, "Sword And Shield Walk.fbx")),
         ("run", os.path.join(root, "Running.fbx")),
-        ("roll", os.path.join(root, "Run To Rolling.fbx")),
+        ("roll", os.path.join(root, "Stand To Roll.fbx")),
         ("slash", os.path.join(root, "Sword And Shield Slash.fbx")),
         ("cast_magic", os.path.join(root, "Standing 2H Magic Attack 01.fbx")),
         ("parry", os.path.join(root, "Sword And Shield Block (1).fbx")),

@@ -28,9 +28,12 @@ export interface StorageLike {
 export function chooseInitialQuality(hints: DeviceHints): QualityLevel {
   if (hints.saveData) return 'low';
 
-  // Start touch/mobile devices on Low (1x DPR, no shadow-map overhead) for smooth FPS;
-  // players can still bump up to Medium/High anytime in the Pause menu.
-  if (hints.coarsePointer) return 'low';
+  // Start modern phones on Medium (1.5x crisp DPR) so displays don't look blurry;
+  // auto-DPR safely scales down only if sustained FPS drops below 20.
+  if (hints.coarsePointer) {
+    const lowMem = (hints.deviceMemory ?? 6) <= 3;
+    return lowMem ? 'low' : 'medium';
+  }
 
   const manyCores = (hints.hardwareConcurrency ?? 4) >= 8;
   const enoughMemory = (hints.deviceMemory ?? 8) >= 8;
