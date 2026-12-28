@@ -678,6 +678,11 @@ export class ArenaApp {
       else this.warWorld.update(this.sceneTime, simDt);
     }
 
+    // Sync camera yaw BEFORE sampling input so behind-player movement has zero 1-frame lag!
+    if (!this.mouseOrbitEnabled && !this.introActive && !this.dev.current.cameraPreview && !this.koWinner) {
+      this.input.setCameraYaw(this.smartCamera.baseYaw);
+    }
+
     // Drive authoritative simulation at a fixed 60 Hz strictly via PlayerInputCommands.
     if (!this.paused) {
       if (this.network.role === 'guest') {

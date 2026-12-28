@@ -177,6 +177,7 @@ export class CharacterRig {
   readonly sockets: Readonly<Record<'handR' | 'handL' | 'back' | 'head', Group>>;
 
   private glbGroup: Group | null = null;
+  private modelLoadGen = 0;
   private originalGlbGroup: Group | null = null;
   private showingOriginal = false;
   private useRawGlb = true;
@@ -354,6 +355,17 @@ export class CharacterRig {
   }
 
   async swapModel(modelPath: string, baseUrl: string = import.meta.env.BASE_URL): Promise<CharacterAudit> {
+    const gen = ++this.modelLoadGen;
+    this.actionState = null;
+    this.actionTimer = 0;
+    this.actionDuration = 0;
+    this.bufferedMove = null;
+    this.bufferTimer = 0;
+    if (this.skeletonHelper) {
+      this.skeletonHelper.parent?.remove(this.skeletonHelper);
+      this.skeletonHelper.dispose();
+      this.skeletonHelper = null;
+    }
     if (this.glbGroup) {
       this.bodyPivot.remove(this.glbGroup);
       this.glbGroup = null;
@@ -362,7 +374,11 @@ export class CharacterRig {
     const prevPath = this.spec.modelPath;
     (this.spec as { modelPath: string }).modelPath = modelPath;
     try {
-      return await this.loadModel(baseUrl);
+      const audit = await this.loadModel(baseUrl);
+      if (gen !== this.modelLoadGen) {
+        return this.auditState;
+      }
+      return audit;
     } catch (e) {
       (this.spec as { modelPath: string }).modelPath = prevPath;
       throw e;

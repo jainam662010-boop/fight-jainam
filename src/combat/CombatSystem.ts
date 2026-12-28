@@ -57,6 +57,7 @@ interface CrackDecal {
   mat: MeshBasicMaterial;
   elapsed: number;
   duration: number;
+  spin?: boolean;
 }
 
 interface Projectile {
@@ -215,7 +216,7 @@ export class CombatSystem {
     const tri = new Mesh(new RingGeometry(radius * 0.35, radius * 0.48, 3), mat);
     g.add(outer, inner, hex, tri);
     this.group.add(g);
-    this.cracks.push({ group: g, mat, elapsed: 0, duration: 0.85 });
+    this.cracks.push({ group: g, mat, elapsed: 0, duration: 0.92, spin: true });
   }
 
   /** Trigger Earthshatter (Paladin) or Doctor Strange / Steel Magic Mandala Volley (Silva Stone)! */
@@ -578,7 +579,12 @@ export class CombatSystem {
         c.mat.dispose();
         this.cracks.splice(i, 1);
       } else {
-        c.mat.opacity = (1 - c.elapsed / c.duration) * 0.85;
+        if (c.spin) {
+          c.group.children.forEach((child, idx) => {
+            child.rotation.z += (idx % 2 === 0 ? 1 : -1.4) * dt * 2.8;
+          });
+        }
+        c.mat.opacity = (1 - c.elapsed / c.duration) * 0.92;
       }
     }
 
