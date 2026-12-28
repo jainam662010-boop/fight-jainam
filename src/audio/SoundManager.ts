@@ -7,9 +7,13 @@ export type SoundId =
   | 'pulse'
   | 'parry'
   | 'sword_hit'
+  | 'swing'
+  | 'hurt'
+  | 'death'
   | 'ko'
   | 'step_ice'
-  | 'step_stone';
+  | 'step_stone'
+  | 'click';
 
 const SOUND_FILES: Readonly<Record<SoundId, string>> = {
   earthshatter: 'assets/audio/earthshatter.mp3',
@@ -18,27 +22,53 @@ const SOUND_FILES: Readonly<Record<SoundId, string>> = {
   pulse: 'assets/audio/pulse.mp3',
   parry: 'assets/audio/parry.mp3',
   sword_hit: 'assets/audio/sword_hit.mp3',
+  swing: 'assets/audio/swing.mp3',
+  hurt: 'assets/audio/hurt.mp3',
+  death: 'assets/audio/death.mp3',
   ko: 'assets/audio/ko.mp3',
   step_ice: 'assets/audio/step_ice.mp3',
   step_stone: 'assets/audio/step_stone.mp3',
+  click: 'assets/audio/click.mp3',
 };
 
+const VOLUME_STORAGE_KEY = 'frostspire.volume.v1';
+
 /**
- * Audio manager that prefers real MP3 files from `public/assets/audio/`,
- * and seamlessly plays crisp Web Audio foley when a file isn't present yet.
+ * Audio manager that prefers real MP3 files from `public/assets/audio/` and
+ * falls back to original Web Audio foley with slight pitch variation, master volume,
+ * mute persistence, and subtle wind ambience.
  */
 export class SoundManager {
   private readonly pools = new Map<SoundId, HTMLAudioElement>();
   private readonly missing = new Set<SoundId>();
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private windNode: AudioBufferSourceNode | null = null;
+  private windGain: GainNode | null = null;
   private muted = false;
+  private masterVolume = 0.72;
   private unlocked = false;
+
+  constructor() {
+    try {
+      const saved = window.localStorage?.getItem(VOLUME_STORAGE_KEY);
+      if (saved !== null) {
+        const parsed = Number(saved);
+        if (Number.isFinite(parsed)) this.masterVolume = Math.max(0, Math.min(1, parsed));
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   unlock(): void {
     this.unlocked = true;
     if (!this.ctx && typeof AudioContext !== 'undefined') {
       try {
         this.ctx = new AudioContext();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
+        this.masterGain.connect(this.ctx.destination);
       } catch {
         this.ctx = null;
       }
@@ -46,14 +76,67 @@ export class SoundManager {
     if (this.ctx && this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
     }
+    this.ensureAmbience();
   }
 
   setMuted(muted: boolean): void {
     this.muted = muted;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(muted ? 0 : this.masterVolume, this.ctx.currentTime, 0.04);
+    }
   }
 
   get isMuted(): boolean {
     return this.muted;
+  }
+
+  setVolume(vol: number): void {
+    this.masterVolume = Math.max(0, Math.min(1, vol));
+    try {
+      window.localStorage?.setItem(VOLUME_STORAGE_KEY, String(this.masterVolume));
+    } catch {
+      // ignore
+    }
+    if (this.masterGain && this.ctx && !this.muted) {
+      this.masterGain.gain.setTargetAtTime(this.masterVolume, this.ctx.currentTime, 0.04);
+    }
+  }
+
+  get volume(): number {
+    return this.masterVolume;
+  }
+
+  private ensureAmbience(): void {
+    const ctx = this.ctx;
+    const master = this.masterGain;
+    if (!ctx || !master || this.windNode) return;
+    try {
+      const len = ctx.sampleRate * 3;
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < len; i += 1) {
+        const white = Math.random() * 2 - 1;
+        last = (last + 0.03 * white) / 1.03;
+        data[i] = last * 2.2;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 340;
+      const g = ctx.createGain();
+      g.gain.value = 0.065;
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(master);
+      src.start();
+      this.windNode = src;
+      this.windGain = g;
+    } catch {
+      // ignore
+    }
   }
 
   play(id: SoundId, volume = 0.72): void {
@@ -74,7 +157,8 @@ export class SoundManager {
         this.pools.set(id, audio);
       }
       try {
-        audio.volume = Math.max(0, Math.min(1, volume));
+        audio.volume = Math.max(0, Math.min(1, volume * this.masterVolume));
+        audio.playbackRate = 0.92 + Math.random() * 0.16;
         audio.currentTime = 0;
         void audio.play().catch(() => {
           this.playSynth(id, volume);
@@ -89,17 +173,61 @@ export class SoundManager {
 
   private playSynth(id: SoundId, volume: number): void {
     const ctx = this.ctx;
-    if (!ctx || this.muted) return;
+    const out = this.masterGain ?? ctx?.destination;
+    if (!ctx || !out || this.muted) return;
     const now = ctx.currentTime;
+    const pitch = 0.92 + Math.random() * 0.16;
     const g = ctx.createGain();
-    g.connect(ctx.destination);
-    const v = Math.max(0.05, Math.min(0.45, volume * 0.35));
+    g.connect(out);
+    const v = Math.max(0.03, Math.min(0.45, volume * 0.35));
+
+    if (id === 'click') {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(640 * pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(280 * pitch, now + 0.045);
+      g.gain.setValueAtTime(v * 0.45, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+      osc.connect(g);
+      osc.start(now);
+      osc.stop(now + 0.055);
+      return;
+    }
+
+    if (id === 'step_ice') {
+      this.playNoiseBurst(0.065, 2800 * pitch, v * 0.22);
+      return;
+    }
+
+    if (id === 'step_stone') {
+      this.playNoiseBurst(0.055, 650 * pitch, v * 0.26);
+      return;
+    }
+
+    if (id === 'swing') {
+      this.playNoiseBurst(0.16, 1100 * pitch, v * 0.42);
+      return;
+    }
+
+    if (id === 'hurt' || id === 'death') {
+      const dur = id === 'death' ? 0.55 : 0.18;
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime((id === 'death' ? 185 : 220) * pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(id === 'death' ? 48 : 90, now + dur);
+      g.gain.setValueAtTime(v * 0.6, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(g);
+      osc.start(now);
+      osc.stop(now + dur);
+      return;
+    }
 
     if (id === 'earthshatter' || id === 'ko') {
       const dur = id === 'ko' ? 0.75 : 0.45;
       const osc = ctx.createOscillator();
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(id === 'ko' ? 140 : 120, now);
+      osc.frequency.setValueAtTime((id === 'ko' ? 140 : 120) * pitch, now);
       osc.frequency.exponentialRampToValueAtTime(32, now + dur);
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
@@ -111,7 +239,7 @@ export class SoundManager {
       filter.connect(g);
       osc.start(now);
       osc.stop(now + dur);
-      this.playNoiseBurst(0.28, 900, v * 0.9);
+      this.playNoiseBurst(0.28, 900 * pitch, v * 0.9);
       return;
     }
 
@@ -120,12 +248,12 @@ export class SoundManager {
         const osc = ctx.createOscillator();
         const pg = ctx.createGain();
         osc.type = 'triangle';
-        osc.frequency.setValueAtTime(freq, now);
-        osc.frequency.exponentialRampToValueAtTime(freq * 0.92, now + 0.35);
+        osc.frequency.setValueAtTime(freq * pitch, now);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.92 * pitch, now + 0.35);
         pg.gain.setValueAtTime(v * (i === 0 ? 0.9 : 0.55), now);
         pg.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
         osc.connect(pg);
-        pg.connect(ctx.destination);
+        pg.connect(out);
         osc.start(now);
         osc.stop(now + 0.36);
       });
@@ -135,27 +263,25 @@ export class SoundManager {
     if (id === 'pulse' || id === 'bolt_cast') {
       const osc = ctx.createOscillator();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(id === 'pulse' ? 320 : 520, now);
-      osc.frequency.exponentialRampToValueAtTime(id === 'pulse' ? 58 : 190, now + 0.32);
+      osc.frequency.setValueAtTime((id === 'pulse' ? 320 : 520) * pitch, now);
+      osc.frequency.exponentialRampToValueAtTime((id === 'pulse' ? 58 : 190) * pitch, now + 0.32);
       g.gain.setValueAtTime(v, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
       osc.connect(g);
-      g.connect(ctx.destination);
       osc.start(now);
       osc.stop(now + 0.33);
       return;
     }
 
     if (id === 'bolt_hit' || id === 'sword_hit') {
-      this.playNoiseBurst(0.14, 1400, v * 0.8);
+      this.playNoiseBurst(0.14, 1400 * pitch, v * 0.8);
       const osc = ctx.createOscillator();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(210, now);
+      osc.frequency.setValueAtTime(210 * pitch, now);
       osc.frequency.exponentialRampToValueAtTime(55, now + 0.14);
       g.gain.setValueAtTime(v, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
       osc.connect(g);
-      g.connect(ctx.destination);
       osc.start(now);
       osc.stop(now + 0.15);
     }
@@ -163,7 +289,8 @@ export class SoundManager {
 
   private playNoiseBurst(duration: number, cutoffHz: number, volume: number): void {
     const ctx = this.ctx;
-    if (!ctx) return;
+    const out = this.masterGain ?? ctx?.destination;
+    if (!ctx || !out) return;
     const sampleCount = Math.floor(ctx.sampleRate * duration);
     const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -179,7 +306,18 @@ export class SoundManager {
     g.gain.value = volume;
     src.connect(filter);
     filter.connect(g);
-    g.connect(ctx.destination);
+    g.connect(out);
     src.start();
+  }
+
+  dispose(): void {
+    try {
+      this.windNode?.stop();
+    } catch {
+      // ignore
+    }
+    this.windGain?.disconnect();
+    this.windNode = null;
+    this.windGain = null;
   }
 }

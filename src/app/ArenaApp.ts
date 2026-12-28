@@ -199,6 +199,14 @@ export class ArenaApp {
         this.sound.setMuted(!this.sound.isMuted);
         return this.sound.isMuted;
       },
+      onVolumeChange: (v) => {
+        this.sound.unlock();
+        this.sound.setVolume(v);
+      },
+      onMenuClick: () => {
+        this.sound.unlock();
+        this.sound.play('click', 0.65);
+      },
       onPauseChange: (paused) => {
         this.paused = paused;
       },
@@ -504,6 +512,7 @@ export class ArenaApp {
     this.elements.stage.removeEventListener('contextmenu', this.onContextMenu);
     this.input.detach();
     this.network.dispose();
+    this.sound.dispose();
     this.menu.dispose();
     this.touchControls.dispose();
     this.combatHud.dispose();
@@ -689,6 +698,7 @@ export class ArenaApp {
         const sp = Math.hypot(rig.locomotion.vx, rig.locomotion.vz);
         if (sp > 2.6) {
           this.bursts.spawn(rig.root.position.clone().set(rig.root.position.x, rig.root.position.y + 0.08, rig.root.position.z), dustColor, 6, 1.4, 0.08, 0.36, 2.2);
+          this.sound.play(this.activeMap === 'frostspire' ? 'step_ice' : 'step_stone', 0.38);
         }
       }
     }

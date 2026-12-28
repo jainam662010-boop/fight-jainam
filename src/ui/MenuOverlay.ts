@@ -9,6 +9,8 @@ export interface MenuCallbacks {
   onSelectMap(mapId: MapId): void;
   onSelectQuality(level: QualityLevel): void;
   onToggleMute(): boolean;
+  onVolumeChange(volume: number): void;
+  onMenuClick(): void;
   onPauseChange(paused: boolean): void;
   onRematch(): void;
   onCreateRoom(code: string): void;
@@ -35,6 +37,7 @@ export class MenuOverlay {
   private selectedMap: MapId = 'frostspire';
   private selectedQuality: QualityLevel = 'medium';
   private muted = false;
+  private volume = 0.72;
   private roomCode = '';
   private roomStatus = '';
   private roomLoading = false;
@@ -92,6 +95,10 @@ export class MenuOverlay {
     } else if (this.screen === 'room') {
       this.render();
     }
+  }
+
+  setVolume(vol: number): void {
+    this.volume = Math.max(0, Math.min(1, vol));
   }
 
   get current(): MenuScreen {
@@ -247,6 +254,11 @@ export class MenuOverlay {
             <button type="button" class="menu-btn menu-btn--primary" data-p="resume">RESUME</button>
             <button type="button" class="menu-btn" data-p="rematch">REMATCH</button>
             <button type="button" class="menu-btn" data-p="mute">SOUND: ${this.muted ? 'OFF' : 'ON'}</button>
+            <label style="display:flex;align-items:center;gap:10px;font-size:11px;font-weight:800;letter-spacing:.08em;color:#b8d9f8;padding:4px 6px">
+              <span>VOL</span>
+              <input type="range" min="0" max="100" value="${Math.round(this.volume * 100)}" data-p-vol style="flex:1;accent-color:#5ec8ff" />
+              <span data-p-vol-pct>${Math.round(this.volume * 100)}%</span>
+            </label>
             <button type="button" class="menu-btn" data-p="menu">MAIN MENU</button>
           </div>
           <div class="arena-pills">
@@ -264,8 +276,16 @@ export class MenuOverlay {
         this.callbacks.onRematch();
       });
       this.backdrop.querySelector('[data-p="mute"]')?.addEventListener('click', () => {
+        this.callbacks.onMenuClick();
         this.muted = this.callbacks.onToggleMute();
         this.render();
+      });
+      this.backdrop.querySelector<HTMLInputElement>('[data-p-vol]')?.addEventListener('input', (e) => {
+        const val = Number((e.target as HTMLInputElement).value) / 100;
+        this.volume = val;
+        this.callbacks.onVolumeChange(val);
+        const pct = this.backdrop.querySelector('[data-p-vol-pct]');
+        if (pct) pct.textContent = `${Math.round(val * 100)}%`;
       });
       this.backdrop.querySelector('[data-p="menu"]')?.addEventListener('click', () => this.show('title'));
       this.backdrop.querySelectorAll<HTMLButtonElement>('[data-p-q]').forEach((btn) => {
