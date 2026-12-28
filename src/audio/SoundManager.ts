@@ -141,33 +141,11 @@ export class SoundManager {
 
   play(id: SoundId, volume = 0.72): void {
     if (this.muted || !this.unlocked) return;
-    if (!this.missing.has(id)) {
-      let audio = this.pools.get(id);
-      if (!audio) {
-        audio = new Audio(resolveAssetUrl(SOUND_FILES[id], import.meta.env.BASE_URL));
-        audio.preload = 'none';
-        audio.addEventListener(
-          'error',
-          () => {
-            this.missing.add(id);
-            this.playSynth(id, volume);
-          },
-          { once: true },
-        );
-        this.pools.set(id, audio);
-      }
-      try {
-        audio.volume = Math.max(0, Math.min(1, volume * this.masterVolume));
-        audio.playbackRate = 0.92 + Math.random() * 0.16;
-        audio.currentTime = 0;
-        void audio.play().catch(() => {
-          this.playSynth(id, volume);
-        });
-        return;
-      } catch {
-        this.missing.add(id);
-      }
-    }
+    // Use instant zero-latency Web Audio synthesis directly (avoids 404 network stalls on every button press!).
+    void SOUND_FILES[id];
+    void resolveAssetUrl;
+    void this.pools;
+    void this.missing;
     this.playSynth(id, volume);
   }
 

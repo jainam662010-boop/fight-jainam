@@ -102,6 +102,8 @@ export class CombatSystem {
   private readonly projectiles: Projectile[] = [];
 
   private readonly ringGeo = new RingGeometry(0.84, 1.0, 40);
+  private readonly mandalaHexGeo = new RingGeometry(0.68, 0.78, 6);
+  private readonly mandalaTriGeo = new RingGeometry(0.35, 0.48, 3);
   private readonly slashArcGeo = new RingGeometry(1.1, 2.35, 24, 1, -Math.PI * 0.42, Math.PI * 0.84);
   private readonly sphereGeo = new SphereGeometry(0.32, 14, 10);
   private readonly trailGeo = new SphereGeometry(0.22, 10, 8);
@@ -178,11 +180,22 @@ export class CombatSystem {
     this.quickSlashCd = 0;
     this.pendingSlash = null;
     this.flashLight.intensity = 0;
-    for (const t of this.telegraphs) this.group.remove(t.mesh);
-    for (const w of this.waves) this.group.remove(w.mesh);
-    for (const c of this.cracks) this.group.remove(c.group);
+    for (const t of this.telegraphs) {
+      this.group.remove(t.mesh);
+      t.mat.dispose();
+    }
+    for (const w of this.waves) {
+      this.group.remove(w.mesh);
+      w.mat.dispose();
+    }
+    for (const c of this.cracks) {
+      this.group.remove(c.group);
+      c.mat.dispose();
+    }
     for (const p of this.projectiles) {
       this.group.remove(p.mesh, p.trail);
+      (p.mesh.material as MeshBasicMaterial).dispose();
+      (p.trail.material as MeshBasicMaterial).dispose();
     }
     this.telegraphs.length = 0;
     this.waves.length = 0;
@@ -212,8 +225,10 @@ export class CombatSystem {
     outer.scale.setScalar(radius);
     const inner = new Mesh(this.ringGeo, mat);
     inner.scale.setScalar(radius * 0.62);
-    const hex = new Mesh(new RingGeometry(radius * 0.68, radius * 0.78, 6), mat);
-    const tri = new Mesh(new RingGeometry(radius * 0.35, radius * 0.48, 3), mat);
+    const hex = new Mesh(this.mandalaHexGeo, mat);
+    hex.scale.setScalar(radius);
+    const tri = new Mesh(this.mandalaTriGeo, mat);
+    tri.scale.setScalar(radius);
     g.add(outer, inner, hex, tri);
     this.group.add(g);
     this.cracks.push({ group: g, mat, elapsed: 0, duration: 0.92, spin: true });

@@ -433,7 +433,17 @@ export class CharacterRig {
         }
       } else {
         const loader = new GLTFLoader();
-        const gltf = await loader.loadAsync(url);
+        let gltf: Awaited<ReturnType<GLTFLoader['loadAsync']>> | null = null;
+        let lastErr: unknown = null;
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            gltf = await loader.loadAsync(url);
+            break;
+          } catch (err) {
+            lastErr = err;
+          }
+        }
+        if (!gltf) throw lastErr ?? new Error(`Failed to load ${url}`);
         model = gltf.scene;
         // Strip root Hips.position tracks so packed Mixamo GLB clips stay cleanly in place!
         clips = gltf.animations.map((raw) => {
@@ -458,6 +468,8 @@ export class CharacterRig {
         if (node instanceof Mesh) {
           node.castShadow = true;
           node.receiveShadow = true;
+          // Prevent skinned meshes from vanishing when roll/slash/death animations move past bind bounds!
+          node.frustumCulled = false;
           const idx = node.geometry.index;
           const pos = node.geometry.getAttribute('position');
           if (idx) tris += idx.count / 3;

@@ -581,9 +581,20 @@ export class ArenaApp {
   start(): void {
     document.documentElement.dataset.quality = this.quality.current;
     this.loop.start();
+    this.elements.canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.hud.setModelStatus('WebGL context lost — retrying…');
+    });
+    this.elements.canvas.addEventListener('webglcontextrestored', () => {
+      this.hud.setModelStatus('WebGL restored!');
+      this.applyViewport(true);
+    });
     void this.stageChars.loadModels().then(() => {
+      // Precompile shaders BEFORE first attack press to eliminate first-use stutter!
+      const activeScene = this.activeMap === 'frostspire' ? this.frostWorld.scene : this.warWorld.scene;
+      this.rendererHost.renderer.compile(activeScene, this.camera.camera);
       const a1 = this.stageChars.p1.audit;
-      this.hud.setModelStatus(`2P Dark Knights Ready (${a1.boneCount} bones, ${a1.clipNames.length} clips)`);
+      this.hud.setModelStatus(`2P Ready (${a1.boneCount} bones, ${a1.clipNames.length} clips)`);
       this.dev.updateAudit(a1);
     });
   }
@@ -693,8 +704,12 @@ export class ArenaApp {
     const rect = this.elements.stage.getBoundingClientRect();
     const width = Math.max(1, Math.round(rect.width || window.innerWidth || 1));
     const height = Math.max(1, Math.round(rect.height || window.innerHeight || 1));
-    const rawCap = Math.min(window.devicePixelRatio || 1, this.quality.preset.pixelRatioCap, 2);
-    const pixelRatio = Math.min(rawCap, this.autoDprCap);
+    const dpr = window.devicePixelRatio || 1;
+    const isCoarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    // Phones: never drop below 1.5x (up to 2.0x). Reduce shadows/fog before resolution.
+    const minPhonePR = isCoarse ? Math.min(dpr, 1.5) : 1;
+    const rawCap = Math.min(dpr, Math.max(this.quality.preset.pixelRatioCap, minPhonePR), 2);
+    const pixelRatio = Math.max(minPhonePR, Math.min(rawCap, this.autoDprCap));
 
     if (!force && width === this.viewportWidth && height === this.viewportHeight && pixelRatio === this.appliedPixelRatio) {
       return;
@@ -708,6 +723,8 @@ export class ArenaApp {
     this.applyCameraPose();
 
     this.debug.pixelRatio = this.rendererHost.renderer.getPixelRatio();
+    // Print live canvas size, CSS size & DPR for phone verification.
+    this.elements.stage.dataset.res = `${this.elements.canvas.width}x${this.elements.canvas.height} css ${width}x${height} dpr ${dpr}`;
     this.debug.viewport = {
       width,
       height,
