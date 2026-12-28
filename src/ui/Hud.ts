@@ -51,7 +51,7 @@ export class Hud {
       <header class="brand">
         <div class="brand__sigil" aria-hidden="true">${BRAND_SIGIL}</div>
         <div class="brand__copy">
-          <p class="eyebrow"><span>Movement &amp; Rig Pass</span><span class="eyebrow__rule" aria-hidden="true"></span><span>No Combat</span></p>
+          <p class="eyebrow"><span>1v1 Arena Duel</span><span class="eyebrow__rule" aria-hidden="true"></span><span>Live Combat</span></p>
           <h1 class="brand__title" data-map-title>Frostspire Pass</h1>
           <p class="brand__tagline" data-map-tagline>The Sundered Gate</p>
         </div>
@@ -85,9 +85,9 @@ export class Hud {
       </div>
 
       <div class="controls-hint" aria-hidden="true">
-        <span><b>P1 Paladin</b> WASD · L-Shift Run · F Jump Slash · G Block</span>
-        <span><b>P2 Brute</b> Arrows · J Punch · K Slam · E Roar</span>
-        <span><b>Mouse</b> Orbit/Scroll</span>
+        <span><b>P1 Paladin</b> WASD · L-Shift Run · F Earthshatter · G Guard</span>
+        <span><b>P2 Brute</b> Arrows · R-Shift Run · J Bolt · K Pulse · E Roar · O Guard</span>
+        <span><b>Mouse</b> Drag Orbit · Click Attack</span>
         <span><b>M</b> Map</span>
         <span class="model-status" data-model-status>Loading Knights…</span>
       </div>

@@ -20,15 +20,15 @@ export class CombatHud {
     this.root = document.createElement('div');
     this.root.style.cssText = [
       'position:fixed',
-      'top:14px',
+      'top:10px',
       'left:50%',
       'transform:translateX(-50%)',
       'display:flex',
       'align-items:flex-start',
-      'gap:14px',
+      'gap:10px',
       'z-index:25',
       'pointer-events:none',
-      'width:min(560px, 50vw)',
+      'width:min(410px, 38vw)',
       'font-family:system-ui,-apple-system,sans-serif',
     ].join(';');
 
@@ -51,8 +51,8 @@ export class CombatHud {
       </button>
 
       <div style="flex:1;background:rgba(24,14,18,.72);backdrop-filter:blur(8px);border:1px solid rgba(255,140,120,.30);border-radius:10px;padding:8px 12px;color:#fff0ec">
-        <div style="display:flex;justify-content:space-between;font-size:11px;letter-spacing:.08em;font-weight:700;margin-bottom:5px">
-          <span data-p2-hp-text>100</span><span>MUTANT BRUTE (P2)</span>
+        <div style="display:flex;justify-content:space-between;gap:8px;white-space:nowrap;font-size:11px;letter-spacing:.08em;font-weight:700;margin-bottom:5px">
+          <span data-p2-hp-text>100</span><span>BRUTE (P2)</span>
         </div>
         <div style="height:10px;background:rgba(255,255,255,.12);border-radius:99px;overflow:hidden;margin-bottom:4px">
           <div data-p2-hp style="height:100%;width:100%;margin-left:auto;background:linear-gradient(90deg,#ff6a45,#d6183a);transition:width .12s"></div>

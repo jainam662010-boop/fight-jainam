@@ -77,6 +77,7 @@ export class CharacterStage {
 
   private readonly onBlur = (): void => {
     this.keys.clear();
+    this.combat.setGuard(false);
   };
 
   constructor(initialArena: ArenaDefinition) {

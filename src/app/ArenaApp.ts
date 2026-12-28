@@ -1,4 +1,4 @@
-import { ARENA_MAPS, type MapId } from '../arena/maps';
+import { ARENA_MAPS, MAP_META, type MapId } from '../arena/maps';
 import { GLB_SLOTS } from '../assets/catalog';
 import { GlbAssetLoader, type AssetLoadReport } from '../assets/GlbAssetLoader';
 import { ArenaCamera } from '../camera/ArenaCamera';
@@ -219,6 +219,9 @@ export class ArenaApp {
   private readonly onContextMenu = (e: MouseEvent): void => {
     e.preventDefault();
   };
+  private pointerDownX = 0;
+  private pointerDownY = 0;
+  private pointerDownBtn = -1;
   private readonly onPointerDown = (e: PointerEvent): void => {
     if (this.introActive) {
       this.onSkipIntro();
@@ -227,8 +230,9 @@ export class ArenaApp {
     this.isDragging = true;
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
-    if (e.button === 0) this.stageChars.triggerMove('light');
-    else if (e.button === 2) this.stageChars.triggerMove('heavy');
+    this.pointerDownX = e.clientX;
+    this.pointerDownY = e.clientY;
+    this.pointerDownBtn = e.button;
   };
   private readonly onPointerMove = (e: PointerEvent): void => {
     if (!this.isDragging) return;
@@ -243,8 +247,13 @@ export class ArenaApp {
       this.stageChars.setCameraYaw(this.orbitYaw);
     }
   };
-  private readonly onPointerUp = (): void => {
+  private readonly onPointerUp = (e: PointerEvent): void => {
+    if (this.isDragging && Math.hypot(e.clientX - this.pointerDownX, e.clientY - this.pointerDownY) < 6) {
+      if (this.pointerDownBtn === 0) this.stageChars.triggerMove('light');
+      else if (this.pointerDownBtn === 2) this.stageChars.triggerMove('heavy');
+    }
     this.isDragging = false;
+    this.pointerDownBtn = -1;
   };
   private readonly onWheel = (e: WheelEvent): void => {
     this.mouseOrbitEnabled = true;
@@ -292,10 +301,17 @@ export class ArenaApp {
   setMap(mapId: MapId): void {
     if (mapId === this.activeMap) return;
     this.activeMap = mapId;
+    this.mouseOrbitEnabled = false;
+    this.orbitYaw = 0;
+    this.stageChars.setCameraYaw(0);
     const targetScene = mapId === 'frostspire' ? this.frostWorld.scene : this.warWorld.scene;
     targetScene.add(this.stageChars.group);
     this.stageChars.setArena(ARENA_MAPS[mapId]);
+    this.elements.stage.setAttribute('aria-label', `${MAP_META[mapId].label} arena`);
     this.hud.setMap(mapId);
+    // Restore any active CameraFeel offset/quaternion BEFORE computing the new arena pose
+    // so the next frame doesn't overwrite the new camera lookAt with the previous map's quaternion!
+    this.cameraFeel.restore(this.camera.camera);
     this.applyCameraPose();
   }
 
@@ -404,13 +420,14 @@ export class ArenaApp {
     if (this.activeMap === 'frostspire') {
       this.camera.resize(aspect);
     } else {
-      const dist = aspect < 1 ? 34 : 23.5;
-      const y = aspect < 1 ? 15.5 : 12.2;
+      // 6 pillars sit at multiples of 60 deg (i * PI/3); PI/6 aims straight through the open gap.
+      const dist = aspect < 1 ? 26 : 18.8;
+      const y = aspect < 1 ? 12.8 : 9.4;
       const azimuth = Math.PI / 6;
       this.camera.camera.aspect = aspect;
       this.camera.camera.fov = aspect < 1 ? 50 : 44;
       this.camera.camera.position.set(Math.sin(azimuth) * dist, y, Math.cos(azimuth) * dist);
-      this.camera.camera.lookAt(0, 3.0, 0);
+      this.camera.camera.lookAt(0, 1.35, 0);
       this.camera.camera.updateProjectionMatrix();
     }
     this.syncCameraDebug();
