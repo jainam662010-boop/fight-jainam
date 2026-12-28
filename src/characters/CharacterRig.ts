@@ -9,14 +9,12 @@ import {
   ConeGeometry,
   CylinderGeometry,
   DoubleSide,
-  Euler,
   Group,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
   PointLight,
-  Quaternion,
   RingGeometry,
   SkeletonHelper,
   SkinnedMesh,
@@ -86,9 +84,8 @@ export const CHARACTER_SPECS: Readonly<Record<CharacterId, CharacterSpec>> = {
     label: `${GAME_CHARACTERS.p1.name} (player_1)`,
     modelPath: 'assets/mixamo/p1_run.fbx',
     fbxClips: {
-      // Hold calm ready stance frame (no nonstop block loop) + use full block as occasional idle_break.
+      // Combat guard idle eliminates any T-pose while standing still!
       idle: 'assets/mixamo/p1_block.fbx',
-      idle_break: 'assets/mixamo/p1_block.fbx',
       walk: 'assets/mixamo/p1_walk.fbx',
       run: 'assets/mixamo/p1_run.fbx',
       slash: 'assets/mixamo/p1_slash.fbx',
@@ -106,9 +103,7 @@ export const CHARACTER_SPECS: Readonly<Record<CharacterId, CharacterSpec>> = {
     label: `${GAME_CHARACTERS.p2.name} (player_2)`,
     modelPath: 'assets/mixamo/p2_idle.fbx',
     fbxClips: {
-      // Hold calm stance frame (no nonstop taunt loop) + trigger taunt/roar as occasional idle breaks.
       idle: 'assets/mixamo/p2_idle.fbx',
-      taunt: 'assets/mixamo/p2_idle.fbx',
       walk: 'assets/mixamo/p2_walk.fbx',
       run: 'assets/mixamo/p2_walk.fbx',
       cast_bolt: 'assets/mixamo/p2_punch.fbx',
@@ -224,24 +219,6 @@ export class CharacterRig {
   private readonly baseRingMat: MeshBasicMaterial;
 
   private forcedState: LocomotionState | null = null;
-  private idleBones: {
-    hips: Object3D | null;
-    spine: Object3D | null;
-    spine1: Object3D | null;
-    spine2: Object3D | null;
-    neck: Object3D | null;
-    head: Object3D | null;
-    leftShoulder: Object3D | null;
-    rightShoulder: Object3D | null;
-    leftArm: Object3D | null;
-    rightArm: Object3D | null;
-  } | null = null;
-  private readonly idleQuatTmp = new Quaternion();
-  private readonly idleEulerTmp = new Euler();
-  private idleBreakTimer = 4.5;
-  private idleBreakActive = false;
-  private idleBreakRemaining = 0;
-  private idleBreakCount = 0;
   private auditState: CharacterAudit;
   private readonly ownedMaterials: Material[] = [];
   private readonly ownedTextures: CanvasTexture[] = [];
@@ -483,33 +460,10 @@ export class CharacterRig {
         this.skeletonHelper.matrixAutoUpdate = false;
         this.skeletonHelper.visible = false;
         this.root.parent?.add(this.skeletonHelper);
-
-        const findBone = (base: string): Object3D | null =>
-          model.getObjectByName(`mixamorig${base}`) ??
-          model.getObjectByName(`mixamorig:${base}`) ??
-          model.getObjectByName(base) ??
-          null;
-        this.idleBones = {
-          hips: findBone('Hips'),
-          spine: findBone('Spine'),
-          spine1: findBone('Spine1'),
-          spine2: findBone('Spine2'),
-          neck: findBone('Neck'),
-          head: findBone('Head'),
-          leftShoulder: findBone('LeftShoulder'),
-          rightShoulder: findBone('RightShoulder'),
-          leftArm: findBone('LeftArm'),
-          rightArm: findBone('RightArm'),
-        };
       }
 
-      // Stagger initial idle-break delays so both fighters never sync up.
-      this.idleBreakTimer = this.spec.id === 'p1' ? 7.5 : 5.0;
-      this.idleBreakActive = false;
-      this.idleBreakRemaining = 0;
-
       if (isFbx && this.spec.fbxClips?.idle) {
-        this.player.setHoldIdleStance(true, 0.0);
+        this.player.setHoldIdleStance(true);
       }
       this.player.attach(model, clips);
 
@@ -721,59 +675,16 @@ export class CharacterRig {
 
     if (!locked) {
       if (this.forcedState) {
-        this.idleBreakActive = false;
         this.player.playState(this.forcedState);
       } else {
         const { walkSpeed, runSpeed } = this.locomotion.profile;
-        const moving = snap.speed > 0.14;
-        if (moving) {
-          this.idleBreakActive = false;
-          this.idleBreakRemaining = 0;
-          this.idleBreakTimer = this.spec.id === 'p1' ? 8 + Math.random() * 5 : 7 + Math.random() * 5;
-        }
-        if (this.idleBreakActive) {
-          this.idleBreakRemaining -= delta;
-          if (this.idleBreakRemaining <= 0) {
-            this.idleBreakActive = false;
-            this.idleBreakTimer = this.spec.id === 'p1' ? 8.5 + Math.random() * 5.5 : 7.5 + Math.random() * 5.5;
-            this.player.updateLocomotionBlend(snap.speed, walkSpeed, runSpeed, delta);
-          }
-        } else {
-          this.player.updateLocomotionBlend(snap.speed, walkSpeed, runSpeed, delta);
-          if (!moving && this.player.getIdleBlendWeight() > 0.85) {
-            this.idleBreakTimer -= delta;
-            if (this.idleBreakTimer <= 0) {
-              const clipName =
-                this.spec.id === 'p1'
-                  ? 'idle_break'
-                  : this.idleBreakCount % 3 === 2
-                    ? 'roar'
-                    : 'taunt';
-              const dur = this.player.getClipDuration(clipName);
-              if (dur > 0.25 && this.player.playClipOnce(clipName, 0.26)) {
-                this.idleBreakActive = true;
-                this.idleBreakRemaining = Math.min(dur, 2.8);
-                this.idleBreakCount += 1;
-              } else {
-                this.idleBreakTimer = 8.0;
-              }
-            }
-          }
-        }
+        this.player.updateLocomotionBlend(snap.speed, walkSpeed, runSpeed, delta);
       }
       this.player.setDynamicSpeed(1);
     } else {
-      this.idleBreakActive = false;
-      this.idleBreakRemaining = 0;
       this.player.setDynamicSpeed(1);
     }
     this.player.update(delta);
-
-    // Layer subtle organic breathing, weight shift, and head scan onto the held base stance.
-    const idleWeight = !locked && !this.forcedState && !this.idleBreakActive ? this.player.getIdleBlendWeight() : 0;
-    if (this.useRawGlb && this.idleBones && idleWeight > 0.02) {
-      this.applySkeletalIdleLife(time, idleWeight);
-    }
 
     this.root.position.set(clamped.x, groundY, clamped.z);
     this.root.rotation.y = snap.facingAngle;
@@ -852,41 +763,6 @@ export class CharacterRig {
     }
 
     return snap;
-  }
-
-  private applySkeletalIdleLife(time: number, weight: number): void {
-    const b = this.idleBones;
-    if (!b) return;
-    const isP1 = this.spec.id === 'p1';
-    const phase = isP1 ? 0.0 : 2.15;
-    // Asymmetric breathing cycle (slightly quicker inhale than exhale).
-    const rate = isP1 ? 1.55 : 2.05;
-    const s = Math.sin(time * rate + phase);
-    const breath = (s + 0.28 * Math.sin(time * rate * 2 + phase)) * 0.78;
-    const sway = Math.sin(time * 0.58 + phase) + 0.35 * Math.sin(time * 0.29 + phase * 1.7);
-    const headDrift = Math.sin(time * 0.42 + phase) * 0.075 + Math.sin(time * 0.19 + phase * 2.1) * 0.045;
-    const w = weight;
-
-    const addRot = (bone: Object3D | null, x: number, y: number, z: number): void => {
-      if (!bone) return;
-      this.idleEulerTmp.set(x * w, y * w, z * w);
-      this.idleQuatTmp.setFromEuler(this.idleEulerTmp);
-      bone.quaternion.multiply(this.idleQuatTmp);
-    };
-
-    // Subtle hip weight shift + counter-rotated spine so the stance stays grounded and alive.
-    addRot(b.hips, sway * 0.012, sway * 0.022, sway * 0.018);
-    addRot(b.spine, -breath * 0.022, -sway * 0.016, -sway * 0.014);
-    addRot(b.spine1, -breath * 0.028, headDrift * 0.18, 0);
-    addRot(b.spine2, -breath * 0.032, headDrift * 0.22, 0);
-    addRot(b.neck, breath * 0.018, headDrift * 0.35, 0);
-    addRot(b.head, breath * 0.014 + Math.sin(time * 0.37 + phase) * 0.022, headDrift * 0.55, sway * 0.012);
-    // Gentle shoulder rise & settle synced to the breath.
-    addRot(b.leftShoulder, 0, 0, breath * 0.028);
-    addRot(b.rightShoulder, 0, 0, -breath * 0.028);
-    // Tiny relaxed arm drift so the hands never look frozen in space.
-    addRot(b.leftArm, -breath * 0.016, 0, -breath * 0.014);
-    addRot(b.rightArm, -breath * 0.014, 0, breath * 0.016);
   }
 
   private applySubtleFallbackPose(state: LocomotionState, snap: LocomotionSnapshot, time: number): void {

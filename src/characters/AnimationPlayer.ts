@@ -47,26 +47,14 @@ export class AnimationPlayer {
   private wWalk = 0;
   private wRun = 0;
   private oneShotActive = false;
-  private fadingOutActions: AnimationAction[] = [];
   private holdIdleStance = false;
-  private holdIdleTime = 0;
 
-  setHoldIdleStance(hold: boolean, poseTimeSec: number = 0): void {
+  setHoldIdleStance(hold: boolean): void {
     this.holdIdleStance = hold;
-    this.holdIdleTime = Math.max(0, poseTimeSec);
     if (this.idleAct && hold) {
-      this.idleAct.time = this.holdIdleTime;
+      this.idleAct.time = 0;
       this.idleAct.setEffectiveTimeScale(0);
     }
-  }
-
-  getIdleBlendWeight(): number {
-    if (this.oneShotActive || this.fadingOutActions.length > 0) return 0;
-    return this.wIdle;
-  }
-
-  get isOneShotActive(): boolean {
-    return this.oneShotActive;
   }
 
   attach(root: Object3D, clips: readonly AnimationClip[]): void {
@@ -87,7 +75,7 @@ export class AnimationPlayer {
     if (this.idleAct) {
       this.idleAct.setLoop(LoopRepeat, Infinity).setEffectiveWeight(1).play();
       if (this.holdIdleStance) {
-        this.idleAct.time = this.holdIdleTime;
+        this.idleAct.time = 0;
         this.idleAct.setEffectiveTimeScale(0);
       }
       this.activeAction = this.idleAct;
@@ -123,16 +111,8 @@ export class AnimationPlayer {
   updateLocomotionBlend(speed: number, walkSpeed: number, runSpeed: number, dt: number): void {
     if (!this.mixer || (!this.idleAct && !this.walkAct && !this.runAct)) return;
     if (this.oneShotActive) {
-      // Fade the completed one-shot smoothly out instead of hard-stopping (zero snap!).
-      if (
-        this.activeAction &&
-        this.activeAction !== this.idleAct &&
-        this.activeAction !== this.walkAct &&
-        this.activeAction !== this.runAct
-      ) {
-        if (!this.fadingOutActions.includes(this.activeAction)) {
-          this.fadingOutActions.push(this.activeAction);
-        }
+      if (this.activeAction && this.activeAction !== this.idleAct && this.activeAction !== this.walkAct && this.activeAction !== this.runAct) {
+        this.activeAction.stop();
       }
       this.oneShotActive = false;
     }
@@ -173,7 +153,7 @@ export class AnimationPlayer {
     if (this.idleAct) {
       this.idleAct.setEffectiveWeight(this.wIdle);
       if (this.holdIdleStance) {
-        this.idleAct.time = this.holdIdleTime;
+        this.idleAct.time = 0;
         this.idleAct.setEffectiveTimeScale(0);
       } else {
         this.idleAct.setEffectiveTimeScale(1);
@@ -269,8 +249,6 @@ export class AnimationPlayer {
     if (this.walkAct) this.walkAct.setEffectiveWeight(0);
     if (this.runAct) this.runAct.setEffectiveWeight(0);
     this.oneShotActive = true;
-    // Remove target from any pending fade-out so retriggering works cleanly.
-    this.fadingOutActions = this.fadingOutActions.filter((a) => a !== next);
 
     next.setLoop(LoopOnce, 1);
     next.clampWhenFinished = true;
@@ -313,21 +291,6 @@ export class AnimationPlayer {
   update(delta: number): void {
     if (!this.playing) return;
     const dt = delta * this.playbackSpeed * this.dynamicSpeed;
-    // Smoothly fade out any previously completed one-shot actions.
-    if (this.fadingOutActions.length > 0) {
-      const fadeFactor = Math.exp(-9.5 * Math.min(delta, 0.1));
-      for (let i = this.fadingOutActions.length - 1; i >= 0; i--) {
-        const act = this.fadingOutActions[i]!;
-        const w = act.getEffectiveWeight() * fadeFactor;
-        if (w < 0.01) {
-          act.setEffectiveWeight(0);
-          act.stop();
-          this.fadingOutActions.splice(i, 1);
-        } else {
-          act.setEffectiveWeight(w);
-        }
-      }
-    }
     if (this.mixer) {
       this.mixer.update(dt);
     } else {
@@ -356,8 +319,6 @@ export class AnimationPlayer {
       this.mixer = null;
     }
     this.actions.clear();
-    this.fadingOutActions = [];
-    this.oneShotActive = false;
     this.activeAction = null;
     this.activeClipName = '';
     this.clipList = [];
