@@ -91,6 +91,7 @@ export class CombatSystem {
   readonly p1: FighterStats;
   readonly p2: FighterStats;
   koWinner: 'p1' | 'p2' | null = null;
+  p1Archetype: 'paladin' | 'silva' = 'paladin';
   onImpact: ((event: CombatImpactEvent) => void) | null = null;
   onKO: ((winner: 'p1' | 'p2', loser: 'p1' | 'p2') => void) | null = null;
 
@@ -193,10 +194,70 @@ export class CombatSystem {
     stats.statusTimer = 0.85;
   }
 
-  /** Trigger Earthshatter for P1 (wind-up 0.85s, recovery 0.65s, cooldown 5.0s). */
+  /** Spawn a glowing Doctor Strange / Doctor Fate rotating sacred mandala ring. */
+  private spawnFateMandala(x: number, y: number, z: number, facingAngle: number, radius = 1.65): void {
+    const g = new Group();
+    g.position.set(x, y, z);
+    g.rotation.y = facingAngle;
+    const mat = new MeshBasicMaterial({
+      color: '#ffd055',
+      transparent: true,
+      opacity: 0.92,
+      side: DoubleSide,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const outer = new Mesh(this.ringGeo, mat);
+    outer.scale.setScalar(radius);
+    const inner = new Mesh(this.ringGeo, mat);
+    inner.scale.setScalar(radius * 0.62);
+    const hex = new Mesh(new RingGeometry(radius * 0.68, radius * 0.78, 6), mat);
+    const tri = new Mesh(new RingGeometry(radius * 0.35, radius * 0.48, 3), mat);
+    g.add(outer, inner, hex, tri);
+    this.group.add(g);
+    this.cracks.push({ group: g, mat, elapsed: 0, duration: 0.85 });
+  }
+
+  /** Trigger Earthshatter (Paladin) or Doctor Strange / Steel Magic Mandala Volley (Silva Stone)! */
   triggerEarthshatter(rig: CharacterRig, groundY: number): boolean {
     if (this.p1.earthshatterCd > 0 || this.p1.guarding) return false;
     this.p1.earthshatterCd = COMBAT_TIMINGS.earthshatterCooldown;
+
+    if (this.p1Archetype === 'silva') {
+      rig.triggerMove('cast_bolt');
+      const ang = rig.locomotion.facingAngle;
+      const fx = Math.sin(ang);
+      const fz = Math.cos(ang);
+      const mx = rig.root.position.x + fx * 1.4;
+      const mz = rig.root.position.z + fz * 1.4;
+      this.spawnFateMandala(mx, groundY + 1.35, mz, ang, 1.45);
+      this.spawnShockwave(rig.root.position.x, groundY, rig.root.position.z, '#ffcf54', 3.4);
+      this.flareLight(mx, groundY + 1.2, mz, '#ffcf54', 24);
+      // Launch golden Steel Magic Ankh bolt straight ahead!
+      const bMat = new MeshBasicMaterial({ color: '#ffdd66' });
+      const tMat = new MeshBasicMaterial({ color: '#8beeff', transparent: true, opacity: 0.72, blending: AdditiveBlending, depthWrite: false });
+      const mesh = new Mesh(this.sphereGeo, bMat);
+      const trail = new Mesh(this.trailGeo, tMat);
+      mesh.position.set(mx, groundY + 1.25, mz);
+      trail.position.copy(mesh.position);
+      this.group.add(mesh, trail);
+      this.projectiles.push({
+        owner: 'p1',
+        mesh,
+        trail,
+        x: mx,
+        y: groundY + 1.25,
+        z: mz,
+        vx: fx * 13.5,
+        vz: fz * 13.5,
+        damage: 24,
+        life: 2.2,
+        deflected: false,
+      });
+      this.setBanner(this.p1, 'ANKH MANDALA!');
+      return true;
+    }
+
     rig.triggerMove('heavy');
 
     const radius = COMBAT_TIMINGS.earthshatterRadius;

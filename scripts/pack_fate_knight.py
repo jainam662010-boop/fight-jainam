@@ -75,6 +75,21 @@ def pack_silva_stone():
 
     base_arm.animation_data.action = None
 
+    # Decimate ultra-high-poly knight meshes (~1M tris -> ~60K tris) so phones actually render him smoothly!
+    for obj in list(bpy.data.objects):
+        if obj.type != 'MESH' or not obj.data.polygons:
+            continue
+        poly_count = len(obj.data.polygons)
+        if poly_count > 6000:
+            bpy.context.view_layer.objects.active = obj
+            mod = obj.modifiers.new(name='MobileDecimate', type='DECIMATE')
+            mod.ratio = max(0.06, 8000.0 / poly_count)
+            try:
+                bpy.ops.object.modifier_apply(modifier=mod.name)
+                print(f"[DECIMATE] {obj.name}: {poly_count} -> {len(obj.data.polygons)} polys")
+            except Exception as e:
+                print(f"[DECIMATE WARN] {obj.name}: {e}")
+
     for img in bpy.data.images:
         if img.size[0] > 512 or img.size[1] > 512:
             try:

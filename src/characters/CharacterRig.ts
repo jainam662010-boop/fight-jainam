@@ -624,7 +624,7 @@ export class CharacterRig {
       block: ['parry', 'block'],
       dodge: ['roll'],
       slide: ['slide'],
-      cast_bolt: ['cast_bolt'],
+      cast_bolt: ['cast_magic', 'cast_bolt'],
       pulse: ['pulse'],
       power: ['roar', 'slash'],
     };

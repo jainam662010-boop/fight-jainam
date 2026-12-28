@@ -18,6 +18,7 @@ export class CombatHud {
   private readonly p2Name: HTMLSpanElement;
   private readonly resetBtn: HTMLButtonElement;
   private localPlayer: 'p1' | 'p2' = 'p1';
+  private p1Label = 'PALADIN';
 
   constructor(parent: HTMLElement, onReset: () => void) {
     this.root = document.createElement('div');
@@ -61,14 +62,15 @@ export class CombatHud {
   }
 
   /** Always show the local player in the BLUE left box ("YOU") and opponent in the RED right box ("FOE"). */
-  setLocalPlayer(side: 'p1' | 'p2'): void {
+  setLocalPlayer(side: 'p1' | 'p2', p1Label?: string): void {
     this.localPlayer = side;
+    if (p1Label) this.p1Label = p1Label;
     if (side === 'p1') {
-      this.p1Name.textContent = 'PALADIN (YOU)';
+      this.p1Name.textContent = `${this.p1Label} (YOU)`;
       this.p2Name.textContent = 'BRUTE (FOE)';
     } else {
       this.p1Name.textContent = 'BRUTE (YOU)';
-      this.p2Name.textContent = 'PALADIN (FOE)';
+      this.p2Name.textContent = `${this.p1Label} (FOE)`;
     }
   }
 
