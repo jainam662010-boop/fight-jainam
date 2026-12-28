@@ -386,6 +386,7 @@ export class CharacterRig {
   }
 
   async loadModel(baseUrl: string = import.meta.env.BASE_URL): Promise<CharacterAudit> {
+    const gen = ++this.modelLoadGen;
     const isFbx = this.spec.modelPath.toLowerCase().endsWith('.fbx');
     try {
       const url = resolveAssetUrl(this.spec.modelPath, baseUrl);
@@ -442,6 +443,12 @@ export class CharacterRig {
         });
       }
 
+      // Discard stale model if a newer swapModel()/loadModel() started while downloading!
+      // Guarantees we NEVER render 2 models stacked on the same fighter (3 models in 1 map).
+      if (gen !== this.modelLoadGen) {
+        return this.auditState;
+      }
+
       let bones = 0;
       let skinned = 0;
       let tris = 0;
@@ -459,6 +466,16 @@ export class CharacterRig {
       });
 
       this.normalizeModel(model);
+      // Always remove any previous model & skeleton before mounting the new one.
+      if (this.skeletonHelper) {
+        this.skeletonHelper.parent?.remove(this.skeletonHelper);
+        this.skeletonHelper.dispose();
+        this.skeletonHelper = null;
+      }
+      if (this.glbGroup) {
+        this.bodyPivot.remove(this.glbGroup);
+        this.glbGroup = null;
+      }
       this.glbGroup = model;
       model.visible = true;
       this.bodyPivot.add(model);

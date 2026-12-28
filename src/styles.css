@@ -1891,3 +1891,103 @@ body,
     display: flex;
   }
 }
+
+/* --- Phase 2: Unified Dark Steel / Bronze / Ice-Blue UI Redesign --- */
+.controls-hint {
+  display: none !important;
+}
+
+.chud-card {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+}
+
+.chud-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.chud-portrait {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #8ad8ff;
+  background: rgba(16, 40, 62, 0.85);
+  border: 1px solid rgba(120, 200, 255, 0.45);
+}
+
+.chud-portrait--p2 {
+  color: #ff9c8a;
+  background: rgba(54, 18, 22, 0.85);
+  border-color: rgba(255, 120, 100, 0.45);
+}
+
+.chud-bar {
+  position: relative;
+}
+
+.chud-trail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 100%;
+  background: rgba(255, 240, 200, 0.85);
+  transition: width 0.08s linear;
+}
+
+.chud-trail--p1 {
+  left: 0;
+}
+
+.chud-trail--p2 {
+  right: 0;
+}
+
+.chud-fill {
+  position: relative;
+  z-index: 1;
+}
+
+.menu-btn,
+.menu-chip,
+.chud-reset,
+.pause-fab {
+  transition: transform 0.1s ease, filter 0.15s ease, border-color 0.15s ease;
+}
+
+.menu-btn:hover,
+.menu-chip:hover,
+.chud-reset:hover,
+.pause-fab:hover {
+  filter: brightness(1.16);
+  border-color: rgba(155, 215, 255, 0.72);
+}
+
+.menu-btn:active,
+.menu-chip:active,
+.chud-reset:active,
+.pause-fab:active {
+  transform: scale(0.95);
+}
+
+.menu-card {
+  animation: menu-enter 0.18s ease-out;
+  border-color: rgba(196, 154, 92, 0.42);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(160, 220, 255, 0.18);
+}
+
+@keyframes menu-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
