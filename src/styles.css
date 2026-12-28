@@ -1195,3 +1195,122 @@ body {
   gap: 6px;
   cursor: pointer;
 }
+
+/* --- Phase 3: Mobile Analog Joystick & Multi-Touch Action Buttons (Landscape) --- */
+.mobile-controls {
+  display: none;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 26;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@media (pointer: coarse), (max-width: 960px), (max-height: 500px) {
+  .mobile-controls {
+    display: block;
+  }
+  .touch-controls--move-only,
+  .controls-hint,
+  .quality {
+    display: none !important;
+  }
+  .map-switcher {
+    top: auto !important;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+    left: 50% !important;
+    transform: translateX(-50%) scale(0.84) !important;
+  }
+}
+
+.mjoy {
+  position: fixed;
+  left: calc(18px + env(safe-area-inset-left, 0px));
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  width: 124px;
+  height: 124px;
+  pointer-events: auto;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mjoy__ring {
+  position: relative;
+  width: 108px;
+  height: 108px;
+  border-radius: 50%;
+  background: rgba(10, 20, 32, 0.52);
+  border: 2px solid rgba(150, 220, 255, 0.36);
+  backdrop-filter: blur(6px);
+}
+
+.mjoy__knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle at 35% 35%, rgba(165, 228, 255, 0.92), rgba(50, 140, 210, 0.72));
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+.mbtns {
+  position: fixed;
+  right: calc(18px + env(safe-area-inset-right, 0px));
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  grid-template-columns: repeat(2, 64px);
+  gap: 10px;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.mbtn {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.38);
+  background: rgba(14, 24, 38, 0.68);
+  color: #eef7ff;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  backdrop-filter: blur(6px);
+  touch-action: none;
+  cursor: pointer;
+  transition: transform 60ms ease, background 60ms ease;
+}
+
+.mbtn.is-pressed,
+.mbtn:active {
+  transform: scale(0.92);
+  background: rgba(90, 190, 255, 0.55);
+}
+
+.mbtn--attack {
+  border-color: rgba(255, 190, 90, 0.72);
+  background: rgba(120, 56, 18, 0.66);
+}
+
+.mbtn--guard {
+  border-color: rgba(110, 225, 255, 0.72);
+  background: rgba(18, 66, 98, 0.66);
+}
+
+.mbtn--roll {
+  border-color: rgba(120, 255, 170, 0.65);
+  background: rgba(16, 72, 46, 0.62);
+}
+
+.mbtn--power {
+  border-color: rgba(255, 110, 130, 0.72);
+  background: rgba(105, 18, 38, 0.66);
+}

@@ -108,30 +108,46 @@ export class CharacterStage {
     time: number,
     dt: number,
   ): CharacterStageSnapshot {
-    // Player 1 discrete actions
+    // Player 1 discrete actions (attacks always face the opponent; dodge cancels recovery)
     if (p1Cmd.light) {
+      this.p1.facePoint(this.p2.locomotion.x, this.p2.locomotion.z);
       this.combat.triggerEarthshatter(this.p1, this.arena.ice.topY);
     }
     if (p1Cmd.guard && !this.combat.p1.guarding) {
+      this.p1.facePoint(this.p2.locomotion.x, this.p2.locomotion.z);
       this.combat.setGuard(true);
       this.p1.triggerMove('block');
     } else if (!p1Cmd.guard && this.combat.p1.guarding) {
       this.combat.setGuard(false);
     }
-    if (p1Cmd.spin) this.p1.triggerMove('spin');
-    if (p1Cmd.power) this.p1.triggerMove('power');
+    if (p1Cmd.spin) {
+      this.p1.facePoint(this.p2.locomotion.x, this.p2.locomotion.z);
+      this.p1.triggerMove('spin');
+    }
+    if (p1Cmd.power) {
+      this.p1.facePoint(this.p2.locomotion.x, this.p2.locomotion.z);
+      this.p1.triggerMove('power');
+    }
     if (p1Cmd.roll && this.combat.notifyDodge('p1')) this.p1.triggerMove('dodge');
     if (p1Cmd.slide && this.combat.notifyDodge('p1')) this.p1.triggerMove('slide');
 
-    // Player 2 discrete actions
+    // Player 2 discrete actions (attacks always face the opponent; dodge cancels recovery)
     if (p2Cmd.light) {
+      this.p2.facePoint(this.p1.locomotion.x, this.p1.locomotion.z);
       this.combat.triggerCrimsonBolt(this.p2, this.p1);
     }
     if (p2Cmd.heavy) {
+      this.p2.facePoint(this.p1.locomotion.x, this.p1.locomotion.z);
       this.combat.triggerPulse(this.p2, this.arena.ice.topY);
     }
-    if (p2Cmd.spin) this.p2.triggerMove('spin');
-    if (p2Cmd.power) this.p2.triggerMove('power');
+    if (p2Cmd.spin) {
+      this.p2.facePoint(this.p1.locomotion.x, this.p1.locomotion.z);
+      this.p2.triggerMove('spin');
+    }
+    if (p2Cmd.power) {
+      this.p2.facePoint(this.p1.locomotion.x, this.p1.locomotion.z);
+      this.p2.triggerMove('power');
+    }
     if (p2Cmd.roll && this.combat.notifyDodge('p2')) this.p2.triggerMove('dodge');
     if (p2Cmd.slide && this.combat.notifyDodge('p2')) this.p2.triggerMove('slide');
 

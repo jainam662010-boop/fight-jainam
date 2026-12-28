@@ -20,6 +20,9 @@ export class InputManager {
   };
   private touchMoveX = 0;
   private touchMoveZ = 0;
+  private touchRun = false;
+  private touchGuard = false;
+  private readonly prevPadButtons: Record<PlayerId, boolean[]> = { p1: [], p2: [] };
   private cameraYaw = 0;
   private seq = 0;
   private attached = false;
@@ -77,6 +80,14 @@ export class InputManager {
     this.touchMoveZ = z;
   }
 
+  setTouchRun(active: boolean): void {
+    this.touchRun = active;
+  }
+
+  setTouchGuard(active: boolean): void {
+    this.touchGuard = active;
+  }
+
   setCameraYaw(yaw: number): void {
     this.cameraYaw = yaw;
   }
@@ -98,14 +109,43 @@ export class InputManager {
     if (anyDown(k.up)) mz -= 1;
     if (anyDown(k.down)) mz += 1;
 
+    let run = anyDown(k.run) || (player === 'p1' && this.touchRun);
+    let guard = anyDown(k.guard) || (player === 'p1' && this.touchGuard);
+    const edges = this.pending[player];
+    this.pending[player] = emptyPending();
+
+    // Poll standard Gamepad API (pad 0 -> p1, pad 1 -> p2) with deadzone & edge detection.
+    const padIndex = player === 'p1' ? 0 : 1;
+    const pad = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads()[padIndex] : null;
+    if (pad) {
+      const dead = 0.18;
+      const ax = Math.abs(pad.axes[0] ?? 0) > dead ? (pad.axes[0] ?? 0) : 0;
+      const az = Math.abs(pad.axes[1] ?? 0) > dead ? (pad.axes[1] ?? 0) : 0;
+      mx += ax;
+      mz += az;
+      if (pad.buttons[14]?.pressed) mx -= 1;
+      if (pad.buttons[15]?.pressed) mx += 1;
+      if (pad.buttons[12]?.pressed) mz -= 1;
+      if (pad.buttons[13]?.pressed) mz += 1;
+
+      const prev = this.prevPadButtons[player];
+      const justPressed = (i: number): boolean => Boolean(pad.buttons[i]?.pressed && !prev[i]);
+      if (pad.buttons[6]?.pressed || pad.buttons[10]?.pressed) run = true;
+      if (pad.buttons[4]?.pressed || pad.buttons[5]?.pressed) guard = true;
+      if (justPressed(2)) edges.light = true; // X
+      if (justPressed(3)) edges.heavy = true; // Y
+      if (justPressed(1)) edges.roll = true; // B
+      if (justPressed(0)) edges.slide = true; // A
+      if (justPressed(7)) edges.power = true; // RT/R2
+      this.prevPadButtons[player] = pad.buttons.map((b) => b.pressed);
+    }
+
     // Rotate raw input by camera yaw so movement is always camera-relative.
     const cos = Math.cos(this.cameraYaw);
     const sin = Math.sin(this.cameraYaw);
     const rx = mx * cos + mz * sin;
     const rz = -mx * sin + mz * cos;
 
-    const edges = this.pending[player];
-    this.pending[player] = emptyPending();
     this.seq += 1;
 
     return sanitizeCommand(
@@ -113,8 +153,8 @@ export class InputManager {
         seq: this.seq,
         moveX: rx,
         moveZ: rz,
-        run: anyDown(k.run),
-        guard: anyDown(k.guard),
+        run,
+        guard,
         light: edges.light,
         heavy: edges.heavy,
         roll: edges.roll,

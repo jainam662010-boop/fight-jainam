@@ -3,6 +3,7 @@ import { GLB_SLOTS } from '../assets/catalog';
 import { GlbAssetLoader, type AssetLoadReport } from '../assets/GlbAssetLoader';
 import { ArenaCamera } from '../camera/ArenaCamera';
 import { CAMERA_RIG } from '../camera/cameraRig';
+import { SmartArenaCamera } from '../camera/SmartArenaCamera';
 import { CharacterStage, type CharacterStageSnapshot } from '../characters/CharacterStage';
 import { FixedStepClock } from '../core/FixedStepClock';
 import { LocalLoopbackAdapter, type GameNetworkAdapter } from '../core/GameNetworkAdapter';
@@ -16,6 +17,7 @@ import { Bursts, CameraFeel, HitStop } from '../feel/GameFeel';
 import { CombatHud } from '../ui/CombatHud';
 import { DevDashboard, type DevSettings } from '../ui/DevDashboard';
 import { Hud } from '../ui/Hud';
+import { TouchControls } from '../ui/TouchControls';
 import { ArenaWorld } from '../world/ArenaWorld';
 import { WarArenaWorld } from '../world/WarArenaWorld';
 import { createDebugState, type ArenaDebugState } from './debug';
@@ -56,6 +58,7 @@ export class ArenaApp {
   private readonly quality: QualityController;
   private readonly rendererHost: RendererHost;
   private readonly camera: ArenaCamera;
+  private readonly smartCamera = new SmartArenaCamera();
   private readonly frostWorld: ArenaWorld;
   private readonly warWorld: WarArenaWorld;
   private readonly stageChars: CharacterStage;
@@ -64,6 +67,7 @@ export class ArenaApp {
   private readonly network: GameNetworkAdapter = new LocalLoopbackAdapter();
   private lastStageSnap: CharacterStageSnapshot | null = null;
   private readonly hud: Hud;
+  private readonly touchControls: TouchControls;
   private readonly combatHud: CombatHud;
   private readonly hitStop = new HitStop();
   private readonly cameraFeel = new CameraFeel();
@@ -162,6 +166,14 @@ export class ArenaApp {
       onSelectQuality: (level) => this.quality.set(level),
       onSelectMap: (mapId) => this.setMap(mapId),
       onMoveChange: (x, z) => this.input.setTouchMove(x, z),
+    });
+    this.touchControls = new TouchControls(elements.hudRoot, {
+      onMove: (x, z, run) => {
+        this.input.setTouchMove(x, z);
+        this.input.setTouchRun(run);
+      },
+      onAction: (action) => this.input.queueAction('p1', action),
+      onGuardChange: (active) => this.input.setTouchGuard(active),
     });
     this.input.attach();
 
@@ -311,7 +323,8 @@ export class ArenaApp {
     this.activeMap = mapId;
     this.mouseOrbitEnabled = false;
     this.orbitYaw = 0;
-    this.input.setCameraYaw(0);
+    this.input.setCameraYaw(this.smartCamera.baseYaw);
+    this.smartCamera.reset();
     const targetScene = mapId === 'frostspire' ? this.frostWorld.scene : this.warWorld.scene;
     targetScene.add(this.stageChars.group);
     this.stageChars.setArena(ARENA_MAPS[mapId]);
@@ -339,6 +352,7 @@ export class ArenaApp {
     this.elements.stage.removeEventListener('contextmenu', this.onContextMenu);
     this.input.detach();
     this.network.dispose();
+    this.touchControls.dispose();
     this.combatHud.dispose();
     this.dev.dispose();
     this.hud.dispose();
@@ -502,8 +516,20 @@ export class ArenaApp {
       } else {
         this.introActive = false;
         this.hud.setIntroActive(false);
+        this.smartCamera.reset();
         this.applyCameraPose();
       }
+    } else {
+      // Dynamic smart camera keeps both fighters visible and avoids scenery clipping.
+      const aspect = Math.max(1, this.viewportWidth || window.innerWidth) / Math.max(1, this.viewportHeight || window.innerHeight);
+      this.smartCamera.update(
+        this.camera.camera,
+        this.stageChars.p1.root.position,
+        this.stageChars.p2.root.position,
+        this.activeMap,
+        aspect,
+        rawDelta,
+      );
     }
 
     this.cameraFeel.apply(this.camera.camera, rawDelta);

@@ -28,7 +28,6 @@ import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { resolveAssetUrl } from '../assets/assetPaths';
 import { COMBAT_TIMINGS, GAME_CHARACTERS } from '../config/gameConfig';
 import { AnimationPlayer } from './AnimationPlayer';
-import { ArticulatedWarrior, type WarriorAnimState } from './ArticulatedWarrior';
 import {
   LOCOMOTION_PROFILES,
   LocomotionController,
@@ -185,8 +184,6 @@ export class CharacterRig {
   // Named attachment sockets for future authored props/weapons
   readonly sockets: Readonly<Record<'handR' | 'handL' | 'back' | 'head', Group>>;
 
-  private readonly fallbackGroup: Group;
-  private readonly warrior: ArticulatedWarrior;
   private glbGroup: Group | null = null;
   private originalGlbGroup: Group | null = null;
   private showingOriginal = false;
@@ -346,11 +343,6 @@ export class CharacterRig {
     this.ownedGeometries.push(shadowGeo, ringGeo, capGeo, footGeo, pRingGeo);
     this.ownedMaterials.push(shadowMat, this.baseRingMat, capMat, this.leftFootMat, this.rightFootMat, this.powerRingMat);
 
-    // Fully articulated, richly colored humanoid warrior with moving legs, arms, cape & detailed sword
-    this.warrior = new ArticulatedWarrior(spec.id === 'p1' ? 'guardian' : 'warden');
-    this.fallbackGroup = this.warrior.group;
-    this.bodyPivot.add(this.fallbackGroup);
-
     this.auditState = {
       id: spec.id,
       label: spec.label,
@@ -440,7 +432,6 @@ export class CharacterRig {
       this.normalizeModel(model);
       this.glbGroup = model;
       model.visible = true;
-      this.fallbackGroup.visible = false;
       this.bodyPivot.add(model);
 
       if (skinned > 0 || bones > 0) {
@@ -521,7 +512,35 @@ export class CharacterRig {
     this.swordDrawn = false;
   }
 
+  facePoint(targetX: number, targetZ: number): void {
+    const dx = targetX - this.locomotion.x;
+    const dz = targetZ - this.locomotion.z;
+    if (Math.hypot(dx, dz) > 0.05) {
+      this.locomotion.facingAngle = Math.atan2(dx, dz);
+      this.root.rotation.y = this.locomotion.facingAngle;
+    }
+  }
+
+  /** Allow roll/slide to cancel an attack once past its hit moment (recovery phase). */
+  canDodgeCancel(): boolean {
+    if (!this.actionState) return true;
+    if (this.actionState === 'dodge') return false;
+    return this.actionDuration > 0 && this.actionTimer / this.actionDuration >= 0.45;
+  }
+
   triggerMove(move: 'light' | 'heavy' | 'block' | 'dodge' | 'slide' | 'cast_bolt' | 'pulse' | 'power' | 'spin' | 'draw' | 'sheathe'): void {
+    // Dodge-cancel out of attack recovery for crisp, responsive feel!
+    if ((move === 'dodge' || move === 'slide') && this.actionState && this.actionState !== 'dodge') {
+      if (this.canDodgeCancel()) {
+        this.actionState = null;
+        this.actionTimer = 0;
+        this.actionDuration = 0;
+      } else {
+        this.bufferedMove = move;
+        this.bufferTimer = COMBAT_TIMINGS.inputBufferWindow;
+        return;
+      }
+    }
     // Input-buffer repeated Roll/Slide presses within 150ms instead of dropping them!
     if ((move === 'dodge' || move === 'slide') && this.actionState === 'dodge') {
       this.bufferedMove = move;
@@ -626,7 +645,6 @@ export class CharacterRig {
     this.useRawGlb = useRaw;
     if (this.glbGroup) this.glbGroup.visible = useRaw && !this.showingOriginal;
     if (this.originalGlbGroup) this.originalGlbGroup.visible = useRaw && this.showingOriginal;
-    this.fallbackGroup.visible = !useRaw;
   }
 
   setForcedPreviewState(state: LocomotionState | null): void {
@@ -724,10 +742,8 @@ export class CharacterRig {
     }
 
     // Update one-shot move timers (slash, heavy cleave, block, dodge roll)
-    let actionT = 0;
     if (this.actionState) {
       this.actionTimer += delta;
-      actionT = Math.min(1, this.actionTimer / Math.max(this.actionDuration, 0.01));
       if (this.actionTimer >= this.actionDuration) {
         this.actionState = null;
         this.actionTimer = 0;
@@ -754,11 +770,8 @@ export class CharacterRig {
     }
 
     const effectiveState = this.forcedState ?? snap.state;
-    const animState: WarriorAnimState = this.actionState ?? effectiveState;
     const status = this.player.getStatus();
-    if (!this.useRawGlb) {
-      this.warrior.applyPose(animState, snap.cyclePhase, status.playing ? time : status.time, actionT);
-    } else if (!status.hasAuthoredClips) {
+    if (this.useRawGlb && !status.hasAuthoredClips) {
       this.applySubtleFallbackPose(effectiveState, snap, status.playing ? time : status.time);
     }
 
