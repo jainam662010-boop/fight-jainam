@@ -1,0 +1,269 @@
+import { MAP_IDS, MAP_META, type MapId } from '../arena/maps';
+import { GAME_CHARACTERS } from '../config/gameConfig';
+import { QUALITY_LEVELS, QUALITY_PRESETS, type QualityLevel } from '../quality/presets';
+
+export type MenuScreen = 'hidden' | 'title' | 'room' | 'select' | 'pause';
+
+export interface MenuCallbacks {
+  onStartLocal(mapId: MapId): void;
+  onSelectMap(mapId: MapId): void;
+  onSelectQuality(level: QualityLevel): void;
+  onToggleMute(): boolean;
+  onPauseChange(paused: boolean): void;
+  onRematch(): void;
+  onCreateRoom(code: string): void;
+  onJoinRoom(code: string): void;
+}
+
+function makeRoomCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 5; i += 1) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
+
+/**
+ * Full dark-fantasy menu flow layered cleanly over the live 3D arena:
+ * Title -> Local 1v1 / Online Room (Create & Join) -> Character & Arena Select -> Pause Menu.
+ */
+export class MenuOverlay {
+  private readonly backdrop: HTMLDivElement;
+  private readonly pauseBtn: HTMLButtonElement;
+  private screen: MenuScreen = 'hidden';
+  private selectedMap: MapId = 'frostspire';
+  private selectedQuality: QualityLevel = 'medium';
+  private muted = false;
+  private roomCode = '';
+  private roomStatus = '';
+  private readonly onKey = (e: KeyboardEvent): void => {
+    if (e.code === 'KeyP') {
+      if (this.screen === 'hidden') this.show('pause');
+      else if (this.screen === 'pause') this.show('hidden');
+    } else if (e.code === 'Escape' && this.screen === 'pause') {
+      this.show('hidden');
+    }
+  };
+
+  constructor(
+    parent: HTMLElement,
+    private readonly callbacks: MenuCallbacks,
+  ) {
+    this.backdrop = document.createElement('div');
+    this.backdrop.className = 'menu-overlay';
+    this.backdrop.hidden = true;
+    parent.appendChild(this.backdrop);
+
+    this.pauseBtn = document.createElement('button');
+    this.pauseBtn.type = 'button';
+    this.pauseBtn.className = 'pause-fab';
+    this.pauseBtn.dataset.pauseBtn = '';
+    this.pauseBtn.setAttribute('aria-label', 'Pause menu');
+    this.pauseBtn.textContent = 'PAUSE';
+    this.pauseBtn.addEventListener('click', () => {
+      if (this.screen === 'hidden') this.show('pause');
+      else if (this.screen === 'pause') this.show('hidden');
+    });
+    parent.appendChild(this.pauseBtn);
+
+    window.addEventListener('keydown', this.onKey);
+  }
+
+  setMap(mapId: MapId): void {
+    this.selectedMap = mapId;
+    if (this.screen !== 'hidden') this.render();
+  }
+
+  setQuality(level: QualityLevel): void {
+    this.selectedQuality = level;
+    if (this.screen === 'pause') this.render();
+  }
+
+  setRoomStatus(text: string): void {
+    this.roomStatus = text;
+    if (this.screen === 'room') this.render();
+  }
+
+  get current(): MenuScreen {
+    return this.screen;
+  }
+
+  show(screen: MenuScreen): void {
+    this.screen = screen;
+    const isPaused = screen !== 'hidden';
+    this.backdrop.hidden = !isPaused;
+    this.pauseBtn.hidden = screen === 'title' || screen === 'room' || screen === 'select';
+    this.callbacks.onPauseChange(screen === 'pause');
+    if (isPaused) this.render();
+  }
+
+  private render(): void {
+    if (this.screen === 'title') {
+      this.backdrop.innerHTML = `
+        <div class="menu-card">
+          <div class="menu-eyebrow">1v1 FANTASY ARENA</div>
+          <h2 class="menu-title">FROSTSPIRE</h2>
+          <div class="menu-actions">
+            <button type="button" class="menu-btn menu-btn--primary" data-m="local">LOCAL 1v1</button>
+            <button type="button" class="menu-btn" data-m="online">ONLINE ROOM</button>
+            <button type="button" class="menu-btn" data-m="select">FIGHTERS &amp; ARENA</button>
+          </div>
+          <div class="menu-meta">PC: Keyboard / Gamepad · Phone: Landscape Touch</div>
+        </div>
+      `;
+      this.backdrop.querySelector('[data-m="local"]')?.addEventListener('click', () => {
+        this.show('hidden');
+        this.callbacks.onStartLocal(this.selectedMap);
+      });
+      this.backdrop.querySelector('[data-m="online"]')?.addEventListener('click', () => {
+        this.roomStatus = '';
+        this.show('room');
+      });
+      this.backdrop.querySelector('[data-m="select"]')?.addEventListener('click', () => this.show('select'));
+      return;
+    }
+
+    if (this.screen === 'room') {
+      this.backdrop.innerHTML = `
+        <div class="menu-card">
+          <div class="menu-eyebrow">ONLINE 1v1</div>
+          <h2 class="menu-heading">ROOM CODE</h2>
+          <div class="menu-row">
+            <button type="button" class="menu-btn menu-btn--primary" data-room="create">CREATE ROOM</button>
+          </div>
+          ${this.roomCode ? `<div class="room-code-box"><span>${this.roomCode}</span><button type="button" class="menu-chip" data-room="copy">COPY</button></div>` : ''}
+          <div class="menu-divider">OR JOIN</div>
+          <div class="menu-row">
+            <input type="text" maxlength="5" class="room-input" data-room="input" placeholder="ABC12" aria-label="Room code" />
+            <button type="button" class="menu-btn" data-room="join">JOIN</button>
+          </div>
+          <div class="room-status" data-room-status>${this.roomStatus || 'WebRTC matchmaking connects in Phase 6.'}</div>
+          <button type="button" class="menu-link" data-room="back">← BACK</button>
+        </div>
+      `;
+      this.backdrop.querySelector('[data-room="create"]')?.addEventListener('click', () => {
+        this.roomCode = makeRoomCode();
+        this.roomStatus = `Room ${this.roomCode} ready — waiting for opponent.`;
+        this.callbacks.onCreateRoom(this.roomCode);
+        this.render();
+      });
+      this.backdrop.querySelector('[data-room="copy"]')?.addEventListener('click', () => {
+        void navigator.clipboard?.writeText(this.roomCode).catch(() => {});
+        this.roomStatus = `Copied ${this.roomCode}!`;
+        this.render();
+      });
+      this.backdrop.querySelector('[data-room="join"]')?.addEventListener('click', () => {
+        const input = this.backdrop.querySelector<HTMLInputElement>('[data-room="input"]');
+        const code = (input?.value || '').trim().toUpperCase();
+        if (code.length < 4) {
+          this.roomStatus = 'Enter a valid 5-character room code.';
+          this.render();
+          return;
+        }
+        this.roomStatus = `Joining room ${code}…`;
+        this.callbacks.onJoinRoom(code);
+        this.render();
+      });
+      this.backdrop.querySelector('[data-room="back"]')?.addEventListener('click', () => this.show('title'));
+      return;
+    }
+
+    if (this.screen === 'select') {
+      const p1 = GAME_CHARACTERS.p1;
+      const p2 = GAME_CHARACTERS.p2;
+      this.backdrop.innerHTML = `
+        <div class="menu-card menu-card--wide">
+          <div class="menu-eyebrow">SELECT ARENA &amp; FIGHTERS</div>
+          <div class="fighter-grid">
+            <div class="fighter-card">
+              <div class="fighter-card__tag">P1</div>
+              <div class="fighter-card__name">${p1.name}</div>
+              <div class="fighter-stat">HP <span>${p1.maxHp}</span></div>
+              <div class="fighter-stat">SPD <span>${p1.runSpeed.toFixed(1)}</span></div>
+              <div class="fighter-stat">STYLE <span>Sword &amp; Guard</span></div>
+            </div>
+            <div class="fighter-card fighter-card--p2">
+              <div class="fighter-card__tag">P2</div>
+              <div class="fighter-card__name">${p2.name}</div>
+              <div class="fighter-stat">HP <span>${p2.maxHp}</span></div>
+              <div class="fighter-stat">SPD <span>${p2.runSpeed.toFixed(1)}</span></div>
+              <div class="fighter-stat">STYLE <span>Bolt &amp; Pulse</span></div>
+            </div>
+          </div>
+          <div class="arena-pills">
+            ${MAP_IDS.map((id) => `
+              <button type="button" class="menu-chip ${id === this.selectedMap ? 'is-active' : ''}" data-sel-map="${id}">
+                ${MAP_META[id].label}
+              </button>
+            `).join('')}
+          </div>
+          <div class="menu-row">
+            <button type="button" class="menu-btn" data-sel="back">BACK</button>
+            <button type="button" class="menu-btn menu-btn--primary" data-sel="fight">FIGHT!</button>
+          </div>
+        </div>
+      `;
+      this.backdrop.querySelectorAll<HTMLButtonElement>('[data-sel-map]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mapId = btn.dataset.selMap as MapId;
+          this.selectedMap = mapId;
+          this.callbacks.onSelectMap(mapId);
+          this.render();
+        });
+      });
+      this.backdrop.querySelector('[data-sel="back"]')?.addEventListener('click', () => this.show('title'));
+      this.backdrop.querySelector('[data-sel="fight"]')?.addEventListener('click', () => {
+        this.show('hidden');
+        this.callbacks.onStartLocal(this.selectedMap);
+      });
+      return;
+    }
+
+    if (this.screen === 'pause') {
+      this.backdrop.innerHTML = `
+        <div class="menu-card">
+          <div class="menu-eyebrow">MATCH PAUSED</div>
+          <h2 class="menu-heading">PAUSE</h2>
+          <div class="menu-actions">
+            <button type="button" class="menu-btn menu-btn--primary" data-p="resume">RESUME</button>
+            <button type="button" class="menu-btn" data-p="rematch">REMATCH</button>
+            <button type="button" class="menu-btn" data-p="mute">SOUND: ${this.muted ? 'OFF' : 'ON'}</button>
+            <button type="button" class="menu-btn" data-p="menu">MAIN MENU</button>
+          </div>
+          <div class="arena-pills">
+            ${QUALITY_LEVELS.map((q) => `
+              <button type="button" class="menu-chip ${q === this.selectedQuality ? 'is-active' : ''}" data-p-q="${q}">
+                ${QUALITY_PRESETS[q].label}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      `;
+      this.backdrop.querySelector('[data-p="resume"]')?.addEventListener('click', () => this.show('hidden'));
+      this.backdrop.querySelector('[data-p="rematch"]')?.addEventListener('click', () => {
+        this.show('hidden');
+        this.callbacks.onRematch();
+      });
+      this.backdrop.querySelector('[data-p="mute"]')?.addEventListener('click', () => {
+        this.muted = this.callbacks.onToggleMute();
+        this.render();
+      });
+      this.backdrop.querySelector('[data-p="menu"]')?.addEventListener('click', () => this.show('title'));
+      this.backdrop.querySelectorAll<HTMLButtonElement>('[data-p-q]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const level = btn.dataset.pQ as QualityLevel;
+          this.selectedQuality = level;
+          this.callbacks.onSelectQuality(level);
+          this.render();
+        });
+      });
+    }
+  }
+
+  dispose(): void {
+    window.removeEventListener('keydown', this.onKey);
+    this.backdrop.remove();
+    this.pauseBtn.remove();
+  }
+}

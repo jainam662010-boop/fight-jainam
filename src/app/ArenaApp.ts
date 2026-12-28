@@ -17,6 +17,7 @@ import { Bursts, CameraFeel, HitStop } from '../feel/GameFeel';
 import { CombatHud } from '../ui/CombatHud';
 import { DevDashboard, type DevSettings } from '../ui/DevDashboard';
 import { Hud } from '../ui/Hud';
+import { MenuOverlay } from '../ui/MenuOverlay';
 import { TouchControls } from '../ui/TouchControls';
 import { ArenaWorld } from '../world/ArenaWorld';
 import { WarArenaWorld } from '../world/WarArenaWorld';
@@ -68,8 +69,10 @@ export class ArenaApp {
   private readonly network: GameNetworkAdapter = new LocalLoopbackAdapter();
   private lastStageSnap: CharacterStageSnapshot | null = null;
   private readonly hud: Hud;
+  private readonly menu: MenuOverlay;
   private readonly touchControls: TouchControls;
   private readonly combatHud: CombatHud;
+  private paused = false;
   private readonly hitStop = new HitStop();
   private readonly cameraFeel = new CameraFeel();
   private readonly sound = new SoundManager();
@@ -171,6 +174,29 @@ export class ArenaApp {
       onSelectQuality: (level) => this.quality.set(level),
       onSelectMap: (mapId) => this.setMap(mapId),
       onMoveChange: (x, z) => this.input.setTouchMove(x, z),
+    });
+    this.menu = new MenuOverlay(elements.hudRoot, {
+      onStartLocal: (mapId) => {
+        this.setMap(mapId);
+        this.resetMatch();
+        this.onSkipIntro();
+      },
+      onSelectMap: (mapId) => this.setMap(mapId),
+      onSelectQuality: (level) => this.quality.set(level),
+      onToggleMute: () => {
+        this.sound.setMuted(!this.sound.isMuted);
+        return this.sound.isMuted;
+      },
+      onPauseChange: (paused) => {
+        this.paused = paused;
+      },
+      onRematch: () => this.resetMatch(),
+      onCreateRoom: (code) => {
+        this.menu.setRoomStatus(`Room ${code} created — Phase 6 enables live WebRTC.`);
+      },
+      onJoinRoom: (code) => {
+        this.menu.setRoomStatus(`Ready to join ${code} — Phase 6 enables live WebRTC.`);
+      },
     });
     this.touchControls = new TouchControls(elements.hudRoot, {
       onMove: (x, z, run) => {
@@ -289,9 +315,16 @@ export class ArenaApp {
     div.innerHTML = `
       <div style="font-size:13px;letter-spacing:.26em;color:#ffd06b;font-weight:800;margin-bottom:6px">K.O.</div>
       <div style="font-size:32px;font-weight:900;letter-spacing:.08em;margin-bottom:16px">${title}</div>
-      <button type="button" data-ko-rematch style="pointer-events:auto;background:linear-gradient(135deg,#ffb347,#ff6a3d);color:#140c06;border:none;border-radius:10px;padding:10px 26px;font-size:13px;font-weight:900;letter-spacing:.12em;cursor:pointer">REMATCH</button>
+      <div style="display:flex;gap:10px;justify-content:center">
+        <button type="button" data-ko-rematch style="pointer-events:auto;background:linear-gradient(135deg,#ffb347,#ff6a3d);color:#140c06;border:none;border-radius:10px;padding:10px 22px;font-size:13px;font-weight:900;letter-spacing:.12em;cursor:pointer">REMATCH</button>
+        <button type="button" data-ko-menu style="pointer-events:auto;background:rgba(20,34,52,0.9);color:#eaf6ff;border:1px solid rgba(180,220,255,0.34);border-radius:10px;padding:10px 18px;font-size:13px;font-weight:800;letter-spacing:.1em;cursor:pointer">MENU</button>
+      </div>
     `;
     div.querySelector('[data-ko-rematch]')?.addEventListener('click', () => this.resetMatch());
+    div.querySelector('[data-ko-menu]')?.addEventListener('click', () => {
+      this.resetMatch();
+      this.menu.show('title');
+    });
     this.elements.hudRoot.appendChild(div);
     this.koBanner = div;
   }
@@ -390,6 +423,7 @@ export class ArenaApp {
     this.stageChars.setArena(ARENA_MAPS[mapId]);
     this.elements.stage.setAttribute('aria-label', `${MAP_META[mapId].label} arena`);
     this.hud.setMap(mapId);
+    this.menu.setMap(mapId);
     // Restore any active CameraFeel offset/quaternion BEFORE computing the new arena pose
     // so the next frame doesn't overwrite the new camera lookAt with the previous map's quaternion!
     this.cameraFeel.restore(this.camera.camera);
@@ -412,6 +446,7 @@ export class ArenaApp {
     this.elements.stage.removeEventListener('contextmenu', this.onContextMenu);
     this.input.detach();
     this.network.dispose();
+    this.menu.dispose();
     this.touchControls.dispose();
     this.combatHud.dispose();
     this.dev.dispose();
@@ -466,6 +501,7 @@ export class ArenaApp {
     this.frostWorld.applyQuality(preset);
     this.warWorld.applyQuality(preset);
     this.hud.setQuality(preset);
+    this.menu.setQuality(preset.level);
     document.documentElement.dataset.quality = preset.level;
     this.debug.quality = preset.level;
     this.syncOptionDebug(preset);
@@ -534,14 +570,16 @@ export class ArenaApp {
     }
 
     // Drive authoritative simulation at a fixed 60 Hz strictly via PlayerInputCommands.
-    this.simClock.advance(simDt, (fixedDt, tick) => {
-      const p1Cmd = this.input.sample('p1');
-      const p2Cmd = this.input.sample('p2');
-      this.lastStageSnap = this.stageChars.stepSimulation(p1Cmd, p2Cmd, this.sceneTime, fixedDt);
-      if (this.network.role === 'host') {
-        this.network.sendHostSnapshot(this.stageChars.getSnapshot(tick, this.sceneTime, this.activeMap));
-      }
-    });
+    if (!this.paused) {
+      this.simClock.advance(simDt, (fixedDt, tick) => {
+        const p1Cmd = this.input.sample('p1');
+        const p2Cmd = this.input.sample('p2');
+        this.lastStageSnap = this.stageChars.stepSimulation(p1Cmd, p2Cmd, this.sceneTime, fixedDt);
+        if (this.network.role === 'host') {
+          this.network.sendHostSnapshot(this.stageChars.getSnapshot(tick, this.sceneTime, this.activeMap));
+        }
+      });
+    }
     if (this.lastStageSnap) {
       this.combatHud.update(this.lastStageSnap.p1Combat, this.lastStageSnap.p2Combat);
     }
@@ -629,6 +667,7 @@ export class ArenaApp {
     this.elements.boot.classList.add('is-hidden');
     this.elements.boot.setAttribute('aria-hidden', 'true');
     this.hud.reveal();
+    this.menu.show('title');
     this.hud.setIntroActive(!this.reducedMotion && this.introActive);
     this.debug.ready = true;
     document.documentElement.dataset.ready = 'true';
