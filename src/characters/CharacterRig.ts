@@ -81,17 +81,7 @@ export const CHARACTER_SPECS: Readonly<Record<CharacterId, CharacterSpec>> = {
   p1: {
     id: 'p1',
     label: `${GAME_CHARACTERS.p1.name} (player_1)`,
-    modelPath: 'assets/mixamo/p1_run.fbx',
-    fbxClips: {
-      // Combat guard idle eliminates any T-pose while standing still!
-      idle: 'assets/mixamo/p1_block.fbx',
-      walk: 'assets/mixamo/p1_walk.fbx',
-      run: 'assets/mixamo/p1_run.fbx',
-      slash: 'assets/mixamo/p1_slash.fbx',
-      parry: 'assets/mixamo/p1_block.fbx',
-      hit: 'assets/mixamo/p1_impact.fbx',
-      death: 'assets/mixamo/p1_death.fbx',
-    },
+    modelPath: 'assets/models/characters/p1_paladin_packed.glb',
     accentColor: GAME_CHARACTERS.p1.accentColor,
     baseColor: '#253547',
     targetHeight: GAME_CHARACTERS.p1.targetHeight,
@@ -100,15 +90,7 @@ export const CHARACTER_SPECS: Readonly<Record<CharacterId, CharacterSpec>> = {
   p2: {
     id: 'p2',
     label: `${GAME_CHARACTERS.p2.name} (player_2)`,
-    modelPath: 'assets/mixamo/p2_idle.fbx',
-    fbxClips: {
-      idle: 'assets/mixamo/p2_idle.fbx',
-      walk: 'assets/mixamo/p2_walk.fbx',
-      run: 'assets/mixamo/p2_walk.fbx',
-      cast_bolt: 'assets/mixamo/p2_punch.fbx',
-      pulse: 'assets/mixamo/p2_slam.fbx',
-      roar: 'assets/mixamo/p2_roar.fbx',
-    },
+    modelPath: 'assets/models/characters/p2_brute_packed.glb',
     accentColor: GAME_CHARACTERS.p2.accentColor,
     baseColor: '#3a2b24',
     targetHeight: GAME_CHARACTERS.p2.targetHeight,
@@ -410,7 +392,12 @@ export class CharacterRig {
         const loader = new GLTFLoader();
         const gltf = await loader.loadAsync(url);
         model = gltf.scene;
-        clips = gltf.animations;
+        // Strip root Hips.position tracks so packed Mixamo GLB clips stay cleanly in place!
+        clips = gltf.animations.map((raw) => {
+          const cloned = raw.clone();
+          cloned.tracks = cloned.tracks.filter((t) => !t.name.includes('Hips.position'));
+          return cloned;
+        });
       }
 
       let bones = 0;
@@ -453,7 +440,7 @@ export class CharacterRig {
         this.root.parent?.add(this.skeletonHelper);
       }
 
-      if (isFbx && this.spec.fbxClips?.idle) {
+      if (clips.some((c) => c.name.toLowerCase() === 'idle')) {
         this.player.setHoldIdleStance(true);
       }
       this.player.attach(model, clips);
