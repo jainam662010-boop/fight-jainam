@@ -400,8 +400,9 @@ export class ArenaApp {
   };
   private readonly onPointerUp = (e: PointerEvent): void => {
     if (this.isDragging && Math.hypot(e.clientX - this.pointerDownX, e.clientY - this.pointerDownY) < 6) {
-      if (this.pointerDownBtn === 0) this.stageChars.triggerMove('light');
-      else if (this.pointerDownBtn === 2) this.stageChars.triggerMove('heavy');
+      this.sound.unlock();
+      if (this.pointerDownBtn === 0) this.input.queueAction('p1', 'light');
+      else if (this.pointerDownBtn === 2) this.input.queueAction('p1', 'light');
     }
     this.isDragging = false;
     this.pointerDownBtn = -1;
