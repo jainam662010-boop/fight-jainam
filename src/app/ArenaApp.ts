@@ -215,14 +215,15 @@ export class ArenaApp {
       },
     });
     this.network.onStatus((status, message) => {
-      this.menu.setRoomStatus(message);
+      const loading = status === 'hosting' || status === 'connecting';
+      this.menu.setRoomStatus(message, loading);
       if (status === 'connected') {
         this.resetMatch();
         this.onSkipIntro();
         this.menu.show('hidden');
       } else if (status === 'disconnected') {
         this.menu.show('room');
-        this.menu.setRoomStatus(message);
+        this.menu.setRoomStatus(message, false);
       }
     });
     this.network.onRemoteInput((cmd) => {

@@ -37,6 +37,7 @@ export class MenuOverlay {
   private muted = false;
   private roomCode = '';
   private roomStatus = '';
+  private roomLoading = false;
   private readonly onKey = (e: KeyboardEvent): void => {
     if (e.code === 'KeyP') {
       if (this.screen === 'hidden') this.show('pause');
@@ -80,9 +81,12 @@ export class MenuOverlay {
     if (this.screen === 'pause') this.render();
   }
 
-  setRoomStatus(text: string): void {
+  setRoomStatus(text: string, loading?: boolean): void {
     this.roomStatus = text;
+    if (typeof loading === 'boolean') this.roomLoading = loading;
     const statusEl = this.backdrop.querySelector<HTMLElement>('[data-room-status]');
+    const loaderEl = this.backdrop.querySelector<HTMLElement>('[data-room-loader]');
+    if (loaderEl) loaderEl.hidden = !this.roomLoading;
     if (statusEl) {
       statusEl.textContent = text;
     } else if (this.screen === 'room') {
@@ -143,13 +147,18 @@ export class MenuOverlay {
             <input type="text" maxlength="5" class="room-input" data-room="input" placeholder="ABC12" aria-label="Room code" />
             <button type="button" class="menu-btn" data-room="join">JOIN</button>
           </div>
-          <div class="room-status" data-room-status>${this.roomStatus || 'WebRTC matchmaking connects in Phase 6.'}</div>
+          <div class="room-loader" data-room-loader ${this.roomLoading ? '' : 'hidden'}>
+            <div class="room-spinner" aria-hidden="true"></div>
+            <div class="room-bar"><i class="room-bar__fill"></i></div>
+          </div>
+          <div class="room-status" data-room-status>${this.roomStatus || 'Create a code or enter your friend’s 5-letter code.'}</div>
           <button type="button" class="menu-link" data-room="back">← BACK</button>
         </div>
       `;
       this.backdrop.querySelector('[data-room="create"]')?.addEventListener('click', () => {
         this.roomCode = makeRoomCode();
-        this.roomStatus = `Room ${this.roomCode} ready — waiting for opponent.`;
+        this.roomLoading = true;
+        this.roomStatus = `Creating room ${this.roomCode}…`;
         this.callbacks.onCreateRoom(this.roomCode);
         this.render();
       });
@@ -166,11 +175,15 @@ export class MenuOverlay {
           this.render();
           return;
         }
-        this.roomStatus = `Joining room ${code}…`;
+        this.roomLoading = true;
+        this.roomStatus = `Connecting to room ${code}…`;
         this.callbacks.onJoinRoom(code);
         this.render();
       });
-      this.backdrop.querySelector('[data-room="back"]')?.addEventListener('click', () => this.show('title'));
+      this.backdrop.querySelector('[data-room="back"]')?.addEventListener('click', () => {
+        this.roomLoading = false;
+        this.show('title');
+      });
       return;
     }
 
