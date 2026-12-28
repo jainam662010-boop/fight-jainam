@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#172a3f" />
+    <meta
+      name="description"
+      content="Frostspire Pass — an original frozen mountain arena study built with Three.js, TypeScript, and Vite."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Frostspire Pass — Arena Study</title>
+  </head>
+  <body>
+    <div id="app">
+      <main id="stage" class="stage" aria-label="Frostspire Pass arena">
+        <canvas
+          id="arena-canvas"
+          class="stage__canvas"
+          role="img"
+          aria-label="A frozen mountain arena surrounded by snow, weathered stone arches, and distant peaks under cold daylight."
+        ></canvas>
+      </main>
+
+      <div id="hud" class="hud" aria-label="Arena interface"></div>
+
+      <div id="boot" class="boot" role="status" aria-live="polite">
+        <div class="boot__sigil" aria-hidden="true">
+          <svg viewBox="0 0 48 48" width="44" height="44" fill="none">
+            <path d="M24 3 34 20 24 45 14 20 24 3Z" stroke="currentColor" stroke-width="1.5" />
+            <path d="M24 3v42M14 20h20M24 20 8 31M24 20l16 11" stroke="currentColor" stroke-width="1" opacity=".65" />
+            <circle cx="24" cy="20" r="3.2" fill="currentColor" />
+          </svg>
+        </div>
+        <p class="boot__title">Frostspire Pass</p>
+        <p class="boot__status" data-boot-status>Reading the wind…</p>
+      </div>
+
+      <noscript>
+        <div class="fallback">Frostspire Pass needs JavaScript and WebGL to render the arena.</div>
+      </noscript>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

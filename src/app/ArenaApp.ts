@@ -1,0 +1,537 @@
+import { ARENA_MAPS, type MapId } from '../arena/maps';
+import { GLB_SLOTS } from '../assets/catalog';
+import { GlbAssetLoader, type AssetLoadReport } from '../assets/GlbAssetLoader';
+import { ArenaCamera } from '../camera/ArenaCamera';
+import { CAMERA_RIG } from '../camera/cameraRig';
+import { CharacterStage } from '../characters/CharacterStage';
+import { FrameStatsTracker } from '../performance/FrameStats';
+import { QualityController, readBrowserHints } from '../quality/QualityController';
+import type { QualityPreset } from '../quality/presets';
+import { FrameLoop } from '../rendering/FrameLoop';
+import { RendererHost } from '../rendering/RendererHost';
+import { Bursts, CameraFeel, HitStop } from '../feel/GameFeel';
+import { CombatHud } from '../ui/CombatHud';
+import { DevDashboard, type DevSettings } from '../ui/DevDashboard';
+import { Hud } from '../ui/Hud';
+import { ArenaWorld } from '../world/ArenaWorld';
+import { WarArenaWorld } from '../world/WarArenaWorld';
+import { createDebugState, type ArenaDebugState } from './debug';
+
+export interface ArenaElements {
+  readonly canvas: HTMLCanvasElement;
+  readonly stage: HTMLElement;
+  readonly hudRoot: HTMLElement;
+  readonly boot: HTMLElement;
+  readonly bootStatus: HTMLElement;
+}
+
+function setBootStatus(element: HTMLElement, text: string): void {
+  element.textContent = text;
+}
+
+function afterPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => {
+      window.setTimeout(resolve, 0);
+    });
+  });
+}
+
+function readAspect(stage: HTMLElement): number {
+  const rect = stage.getBoundingClientRect();
+  const width = rect.width || window.innerWidth || 16;
+  const height = rect.height || window.innerHeight || 9;
+  return width / Math.max(1, height);
+}
+
+/**
+ * Application composition root: dual-arena presentation, grounded locomotion
+ * state machine, animation playback wrapper, weapon attachment sockets, and
+ * developer dashboard (combat/damage/multiplayer intentionally out of scope).
+ */
+export class ArenaApp {
+  private readonly quality: QualityController;
+  private readonly rendererHost: RendererHost;
+  private readonly camera: ArenaCamera;
+  private readonly frostWorld: ArenaWorld;
+  private readonly warWorld: WarArenaWorld;
+  private readonly stageChars: CharacterStage;
+  private readonly hud: Hud;
+  private readonly combatHud: CombatHud;
+  private readonly hitStop = new HitStop();
+  private readonly cameraFeel = new CameraFeel();
+  private readonly bursts: Bursts;
+  private readonly dev: DevDashboard;
+  private readonly stats = new FrameStatsTracker();
+  private readonly loop: FrameLoop;
+  private readonly debug: ArenaDebugState;
+  private readonly motionQuery: MediaQueryList;
+  private readonly unsubscribeQuality: () => void;
+  private readonly resizeObserver: ResizeObserver | null;
+  private readonly elements: ArenaElements;
+
+  private activeMap: MapId = 'frostspire';
+  private sceneTime = 0;
+  private introElapsed = 0;
+  private readonly introDuration = 3.2;
+  private introActive = true;
+  private orbitYaw = 0;
+  private orbitPitch = 0.34;
+  private orbitDist = 20;
+  private mouseOrbitEnabled = false;
+  private isDragging = false;
+  private lastPointerX = 0;
+  private lastPointerY = 0;
+  private telemetryAccumulator = 0;
+  private framesRendered = 0;
+  private bootComplete = false;
+  private reducedMotion: boolean;
+  private viewportWidth = 0;
+  private viewportHeight = 0;
+  private appliedPixelRatio = 0;
+
+  private readonly onQualityChange = (preset: QualityPreset): void => {
+    this.applyPreset(preset);
+  };
+  private readonly onMotionPreference = (event: MediaQueryListEvent): void => {
+    this.reducedMotion = event.matches;
+    this.debug.reducedMotion = event.matches;
+  };
+  private readonly onResize = (): void => {
+    this.applyViewport(false);
+  };
+  private readonly onSkipIntro = (): void => {
+    if (!this.introActive) return;
+    this.introActive = false;
+    this.introElapsed = this.introDuration;
+    this.hud.setIntroActive(false);
+    this.applyCameraPose();
+  };
+  private readonly onSkipIntroKey = (event: KeyboardEvent): void => {
+    if (!this.introActive) return;
+    if (event.code === 'Escape' || event.code === 'Space' || event.code === 'Enter') {
+      this.onSkipIntro();
+    }
+  };
+
+  private constructor(
+    elements: ArenaElements,
+    quality: QualityController,
+    rendererHost: RendererHost,
+    camera: ArenaCamera,
+    frostWorld: ArenaWorld,
+    warWorld: WarArenaWorld,
+    stageChars: CharacterStage,
+    assetReport: AssetLoadReport,
+    reducedMotion: boolean,
+  ) {
+    this.elements = elements;
+    this.quality = quality;
+    this.rendererHost = rendererHost;
+    this.camera = camera;
+    this.frostWorld = frostWorld;
+    this.warWorld = warWorld;
+    this.stageChars = stageChars;
+    this.reducedMotion = reducedMotion;
+
+    this.frostWorld.scene.add(this.stageChars.group);
+
+    const glInfo = rendererHost.glInfo;
+    this.debug = createDebugState({
+      quality: quality.current,
+      antialias: rendererHost.antialias,
+      reducedMotion,
+      baseUrl: import.meta.env.BASE_URL,
+      glbRequested: GLB_SLOTS.length,
+      glbLoaded: [...assetReport.loaded],
+      glbFailed: [...assetReport.failed],
+      glRenderer: glInfo.renderer,
+      glVendor: glInfo.vendor,
+      glVersion: glInfo.version,
+    });
+    window.__arenaDebug = this.debug;
+
+    this.hud = new Hud(elements.hudRoot, {
+      onSelectQuality: (level) => this.quality.set(level),
+      onSelectMap: (mapId) => this.setMap(mapId),
+      onMoveChange: (x, z) => this.stageChars.setTouchMove(x, z),
+    });
+
+    this.bursts = new Bursts(this.frostWorld.scene);
+    this.stageChars.combat.onImpact = (ev) => {
+      if (ev.kind === 'earthshatter') {
+        this.hitStop.hit(0.10);
+        this.cameraFeel.shake(0.72);
+        this.cameraFeel.punch(4.5);
+        this.bursts.spawn(this.stageChars.p1.root.position.clone().set(ev.x, ev.y, ev.z), 0xe88a28, 48, 5.2, 0.12, 0.72);
+      } else if (ev.kind === 'parry') {
+        this.hitStop.hit(0.11);
+        this.cameraFeel.shake(0.42);
+        this.cameraFeel.punch(2.5);
+        this.bursts.spawn(this.stageChars.p1.root.position.clone().set(ev.x, ev.y, ev.z), 0x8beeff, 26, 4.0, 0.08, 0.40);
+      } else if (ev.kind === 'pulse') {
+        this.hitStop.hit(0.07);
+        this.cameraFeel.shake(0.55);
+        this.cameraFeel.punch(3.0);
+        this.bursts.spawn(this.stageChars.p2.root.position.clone().set(ev.x, ev.y, ev.z), 0xd6183a, 38, 4.8, 0.10, 0.58);
+      } else {
+        this.hitStop.hit(0.05);
+        this.cameraFeel.shake(0.24);
+        this.bursts.spawn(this.stageChars.p1.root.position.clone().set(ev.x, ev.y, ev.z), 0xff2b4a, 18, 3.2, 0.08, 0.35);
+      }
+    };
+    this.combatHud = new CombatHud(elements.hudRoot, () => {
+      this.stageChars.combat.reset();
+      this.stageChars.resetPositions();
+    });
+    this.dev = new DevDashboard(elements.hudRoot, {
+      onChange: (settings) => this.applyDevSettings(settings),
+      onPlayPause: (playing) => this.stageChars.getActive().player.setPlaying(playing),
+      onReplay: () => this.stageChars.getActive().player.replay(),
+      onScrub: (t) => this.stageChars.getActive().player.seekNormalized(t),
+    });
+
+    this.motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    this.motionQuery.addEventListener('change', this.onMotionPreference);
+
+    this.applyPreset(quality.preset);
+    this.hud.setMap(this.activeMap);
+
+    this.unsubscribeQuality = quality.subscribe(this.onQualityChange);
+
+    this.loop = new FrameLoop((elapsed, delta, rawDelta) => {
+      this.onFrame(elapsed, delta, rawDelta);
+    });
+
+    this.resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(this.onResize) : null;
+    this.resizeObserver?.observe(elements.stage);
+    window.addEventListener('resize', this.onResize, { passive: true });
+    window.addEventListener('orientationchange', this.onResize, { passive: true });
+    window.visualViewport?.addEventListener('resize', this.onResize, { passive: true });
+    window.addEventListener('keydown', this.onSkipIntroKey);
+    elements.stage.addEventListener('pointerdown', this.onPointerDown);
+    window.addEventListener('pointermove', this.onPointerMove);
+    window.addEventListener('pointerup', this.onPointerUp);
+    elements.stage.addEventListener('wheel', this.onWheel, { passive: true });
+    elements.stage.addEventListener('contextmenu', this.onContextMenu);
+  }
+
+  private readonly onContextMenu = (e: MouseEvent): void => {
+    e.preventDefault();
+  };
+  private readonly onPointerDown = (e: PointerEvent): void => {
+    if (this.introActive) {
+      this.onSkipIntro();
+      return;
+    }
+    this.isDragging = true;
+    this.lastPointerX = e.clientX;
+    this.lastPointerY = e.clientY;
+    if (e.button === 0) this.stageChars.triggerMove('light');
+    else if (e.button === 2) this.stageChars.triggerMove('heavy');
+  };
+  private readonly onPointerMove = (e: PointerEvent): void => {
+    if (!this.isDragging) return;
+    const dx = e.clientX - this.lastPointerX;
+    const dy = e.clientY - this.lastPointerY;
+    this.lastPointerX = e.clientX;
+    this.lastPointerY = e.clientY;
+    if (Math.hypot(dx, dy) > 1) {
+      this.mouseOrbitEnabled = true;
+      this.orbitYaw -= dx * 0.0065;
+      this.orbitPitch = Math.max(0.14, Math.min(0.95, this.orbitPitch + dy * 0.0045));
+      this.stageChars.setCameraYaw(this.orbitYaw);
+    }
+  };
+  private readonly onPointerUp = (): void => {
+    this.isDragging = false;
+  };
+  private readonly onWheel = (e: WheelEvent): void => {
+    this.mouseOrbitEnabled = true;
+    this.orbitDist = Math.max(8, Math.min(34, this.orbitDist + e.deltaY * 0.015));
+  };
+
+  static async create(elements: ArenaElements): Promise<ArenaApp> {
+    const quality = new QualityController();
+    const hints = readBrowserHints();
+    const initialPreset = quality.preset;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const antialias = !hints.coarsePointer && initialPreset.level !== 'low';
+
+    setBootStatus(elements.bootStatus, 'Waking the renderer…');
+    await afterPaint();
+
+    const rendererHost = new RendererHost(elements.canvas, { antialias });
+    const camera = new ArenaCamera(readAspect(elements.stage));
+
+    setBootStatus(elements.bootStatus, 'Raising both arenas…');
+    await afterPaint();
+
+    const assetReport = await new GlbAssetLoader().loadAll();
+
+    setBootStatus(elements.bootStatus, 'Preparing characters…');
+    await afterPaint();
+
+    const frostWorld = new ArenaWorld(rendererHost, camera, assetReport.assets);
+    const warWorld = new WarArenaWorld();
+    const stageChars = new CharacterStage(ARENA_MAPS.frostspire);
+
+    return new ArenaApp(elements, quality, rendererHost, camera, frostWorld, warWorld, stageChars, assetReport, reducedMotion);
+  }
+
+  start(): void {
+    document.documentElement.dataset.quality = this.quality.current;
+    this.loop.start();
+    void this.stageChars.loadModels().then(() => {
+      const a1 = this.stageChars.p1.audit;
+      this.hud.setModelStatus(`2P Dark Knights Ready (${a1.boneCount} bones, ${a1.clipNames.length} clips)`);
+      this.dev.updateAudit(a1);
+    });
+  }
+
+  setMap(mapId: MapId): void {
+    if (mapId === this.activeMap) return;
+    this.activeMap = mapId;
+    const targetScene = mapId === 'frostspire' ? this.frostWorld.scene : this.warWorld.scene;
+    targetScene.add(this.stageChars.group);
+    this.stageChars.setArena(ARENA_MAPS[mapId]);
+    this.hud.setMap(mapId);
+    this.applyCameraPose();
+  }
+
+  dispose(): void {
+    this.loop.stop();
+    this.unsubscribeQuality();
+    this.motionQuery.removeEventListener('change', this.onMotionPreference);
+    this.resizeObserver?.disconnect();
+    window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('orientationchange', this.onResize);
+    window.visualViewport?.removeEventListener('resize', this.onResize);
+    window.removeEventListener('keydown', this.onSkipIntroKey);
+    this.elements.stage.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('pointermove', this.onPointerMove);
+    window.removeEventListener('pointerup', this.onPointerUp);
+    this.elements.stage.removeEventListener('wheel', this.onWheel);
+    this.elements.stage.removeEventListener('contextmenu', this.onContextMenu);
+    this.combatHud.dispose();
+    this.dev.dispose();
+    this.hud.dispose();
+    this.stageChars.dispose();
+    this.frostWorld.dispose();
+    this.warWorld.dispose();
+    this.camera.dispose();
+    this.rendererHost.dispose();
+    if (window.__arenaDebug === this.debug) delete window.__arenaDebug;
+  }
+
+  private applyDevSettings(s: DevSettings): void {
+    if (s.qualityLevel !== this.quality.current) {
+      this.quality.set(s.qualityLevel);
+    }
+    this.rendererHost.renderer.toneMappingExposure = s.exposure;
+    this.frostWorld.atmosphere.setFogScale(s.fogScale, this.quality.preset);
+    this.frostWorld.lighting.sun.castShadow = s.shadowsEnabled && this.quality.preset.shadows.enabled;
+
+    this.stageChars.setActiveCharacter(s.activeCharacter);
+    this.stageChars.p1.setShowOriginalModel(s.showOriginalModel);
+    this.stageChars.setSpeedScale(s.movementSpeed);
+    const active = this.stageChars.getActive();
+    active.player.playbackSpeed = s.playbackSpeed;
+    active.player.transitionDuration = s.transitionDuration;
+    this.stageChars.setForcedState('p1', s.activeCharacter === 'p1' && s.previewState !== 'live' ? (s.previewState as never) : null);
+    this.stageChars.setForcedState('p2', s.activeCharacter === 'p2' && s.previewState !== 'live' ? (s.previewState as never) : null);
+    if (s.previewState !== 'live') {
+      active.player.playClip(s.previewState, s.transitionDuration);
+    }
+    active.applyGripTransform({
+      x: s.gripX,
+      y: s.gripY,
+      z: s.gripZ,
+      rx: s.gripRx,
+      ry: s.gripRy,
+      rz: s.gripRz,
+    });
+    active.setGripHelpers(s.showGripSocket, s.showHandLight);
+    this.stageChars.setDebugOptions({
+      showSkeleton: s.showSkeleton,
+      showCollision: s.showCollision,
+      showFootMarkers: s.showFootMarkers,
+      showWeaponProp: s.showWeaponProps,
+    });
+    this.dev.updateAudit(active.audit);
+    if (!s.cameraPreview) this.applyCameraPose();
+  }
+
+  private applyPreset(preset: QualityPreset): void {
+    this.frostWorld.applyQuality(preset);
+    this.warWorld.applyQuality(preset);
+    this.hud.setQuality(preset);
+    document.documentElement.dataset.quality = preset.level;
+    this.debug.quality = preset.level;
+    this.syncOptionDebug(preset);
+    this.stats.reset();
+    this.telemetryAccumulator = 0;
+    this.applyViewport(true);
+  }
+
+  private applyViewport(force: boolean): void {
+    const rect = this.elements.stage.getBoundingClientRect();
+    const width = Math.max(1, Math.round(rect.width || window.innerWidth || 1));
+    const height = Math.max(1, Math.round(rect.height || window.innerHeight || 1));
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, this.quality.preset.pixelRatioCap);
+
+    if (!force && width === this.viewportWidth && height === this.viewportHeight && pixelRatio === this.appliedPixelRatio) {
+      return;
+    }
+
+    this.viewportWidth = width;
+    this.viewportHeight = height;
+    this.appliedPixelRatio = pixelRatio;
+
+    this.rendererHost.setViewport(width, height, pixelRatio);
+    this.applyCameraPose();
+
+    this.debug.pixelRatio = this.rendererHost.renderer.getPixelRatio();
+    this.debug.viewport = {
+      width,
+      height,
+      devicePixelRatio: Math.round((window.devicePixelRatio || 1) * 100) / 100,
+    };
+  }
+
+  private applyCameraPose(): void {
+    const aspect = Math.max(1, this.viewportWidth || window.innerWidth) / Math.max(1, this.viewportHeight || window.innerHeight);
+    if (this.activeMap === 'frostspire') {
+      this.camera.resize(aspect);
+    } else {
+      const dist = aspect < 1 ? 34 : 23.5;
+      const y = aspect < 1 ? 15.5 : 12.2;
+      const azimuth = Math.PI / 6;
+      this.camera.camera.aspect = aspect;
+      this.camera.camera.fov = aspect < 1 ? 50 : 44;
+      this.camera.camera.position.set(Math.sin(azimuth) * dist, y, Math.cos(azimuth) * dist);
+      this.camera.camera.lookAt(0, 3.0, 0);
+      this.camera.camera.updateProjectionMatrix();
+    }
+    this.syncCameraDebug();
+  }
+
+  private onFrame(elapsed: number, delta: number, rawDelta: number): void {
+    this.stats.add(rawDelta);
+    this.telemetryAccumulator += Math.min(rawDelta, 0.5);
+    const simDt = this.hitStop.step(delta);
+    this.cameraFeel.restore(this.camera.camera);
+
+    this.sceneTime += simDt;
+    if (!this.reducedMotion) {
+      if (this.activeMap === 'frostspire') this.frostWorld.update(this.sceneTime, simDt);
+      else this.warWorld.update(this.sceneTime, simDt);
+    }
+
+    const stageSnap = this.stageChars.update(this.sceneTime, simDt);
+    this.combatHud.update(stageSnap.p1Combat, stageSnap.p2Combat);
+    this.bursts.update(simDt);
+
+    // Character preview shot or mouse-orbit action camera
+    if (this.dev.current.cameraPreview) {
+      const c = this.stageChars.getActive();
+      const angle = this.sceneTime * 0.25;
+      this.camera.camera.position.set(
+        c.root.position.x + Math.sin(angle) * 4.8,
+        c.root.position.y + 2.1,
+        c.root.position.z + Math.cos(angle) * 4.8,
+      );
+      this.camera.camera.lookAt(c.root.position.x, c.root.position.y + 1.25, c.root.position.z);
+    } else if (this.mouseOrbitEnabled && !this.introActive) {
+      const c = this.stageChars.getActive().root.position;
+      const dist = this.orbitDist;
+      const x = c.x + Math.sin(this.orbitYaw) * Math.cos(this.orbitPitch) * dist;
+      const y = c.y + 1.8 + Math.sin(this.orbitPitch) * dist;
+      const z = c.z + Math.cos(this.orbitYaw) * Math.cos(this.orbitPitch) * dist;
+      this.camera.camera.position.set(x, y, z);
+      this.camera.camera.lookAt(c.x, c.y + 1.3, c.z);
+    } else if (this.introActive && !this.reducedMotion) {
+      this.introElapsed = Math.min(this.introElapsed + delta, this.introDuration);
+      const t = this.introElapsed / this.introDuration;
+      const p = this.stageChars.p2.root.position;
+      if (t < 0.88) {
+        const arc = t * 1.1;
+        this.camera.camera.position.set(
+          p.x + Math.sin(arc) * 4.8,
+          p.y + 1.85 + t * 1.1,
+          p.z + Math.cos(arc) * 5.2 + t * 1.8,
+        );
+        this.camera.camera.lookAt(p.x, p.y + 1.35, p.z);
+      } else {
+        this.introActive = false;
+        this.hud.setIntroActive(false);
+        this.applyCameraPose();
+      }
+    }
+
+    this.cameraFeel.apply(this.camera.camera, rawDelta);
+    const activeScene = this.activeMap === 'frostspire' ? this.frostWorld.scene : this.warWorld.scene;
+    this.rendererHost.render(activeScene, this.camera.camera);
+
+    this.framesRendered += 1;
+    this.debug.framesRendered = this.framesRendered;
+
+    if (!this.bootComplete && this.framesRendered >= 2) this.reveal();
+    if (this.telemetryAccumulator >= 0.5) {
+      this.telemetryAccumulator %= 0.5;
+      this.updateTelemetry();
+    }
+    void elapsed;
+  }
+
+  private reveal(): void {
+    this.bootComplete = true;
+    this.elements.boot.classList.add('is-hidden');
+    this.elements.boot.setAttribute('aria-hidden', 'true');
+    this.hud.reveal();
+    this.hud.setIntroActive(!this.reducedMotion && this.introActive);
+    this.debug.ready = true;
+    document.documentElement.dataset.ready = 'true';
+  }
+
+  private updateTelemetry(): void {
+    const metrics = this.rendererHost.metrics;
+    const fps = this.stats.fps;
+    this.hud.setTelemetry({ fps, drawCalls: metrics.drawCalls, triangles: metrics.triangles });
+    this.dev.updateTelemetry({ fps, frameMs: this.stats.frameMs, drawCalls: metrics.drawCalls, triangles: metrics.triangles });
+    this.debug.fps = Math.round(fps * 10) / 10;
+    this.debug.frameMs = Math.round(this.stats.frameMs * 100) / 100;
+    this.debug.drawCalls = metrics.drawCalls;
+    this.debug.triangles = metrics.triangles;
+    this.debug.points = metrics.points;
+    this.debug.renderer = { geometries: metrics.geometries, textures: metrics.textures, programs: metrics.programs };
+  }
+
+  private syncOptionDebug(preset: QualityPreset): void {
+    this.debug.options = {
+      mistSprites: preset.mistSprites,
+      cloudSprites: preset.cloudSprites,
+      snowflakes: this.frostWorld.atmosphere.snowfall.visibleFlakes,
+      rocks: Math.min(preset.perimeterRocks, this.frostWorld.rocks.total),
+      detailTier: preset.detailTier,
+      shadows: preset.shadows.enabled,
+      shadowMapSize: preset.shadows.mapSize,
+      iceGlints: this.frostWorld.ice.glints.count,
+    };
+  }
+
+  private syncCameraDebug(): void {
+    const c = this.camera.camera;
+    const t = this.activeMap === 'frostspire' ? CAMERA_RIG.target : ([0, 3.0, 0] as const);
+    this.debug.camera = {
+      x: Math.round(c.position.x * 1000) / 1000,
+      y: Math.round(c.position.y * 1000) / 1000,
+      z: Math.round(c.position.z * 1000) / 1000,
+      targetX: t[0],
+      targetY: t[1],
+      targetZ: t[2],
+      fov: Math.round(c.fov * 100) / 100,
+      aspect: Math.round(c.aspect * 1000) / 1000,
+    };
+  }
+}

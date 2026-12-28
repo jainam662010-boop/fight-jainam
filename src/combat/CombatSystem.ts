@@ -1,0 +1,486 @@
+import {
+  DoubleSide,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  PlaneGeometry,
+  RingGeometry,
+  SphereGeometry,
+  Vector3,
+} from 'three';
+import type { CharacterRig } from '../characters/CharacterRig';
+
+export interface FighterStats {
+  hp: number;
+  maxHp: number;
+  stamina: number;
+  maxStamina: number;
+  guarding: boolean;
+  perfectGuardTimer: number;
+  dodgeIFrameTimer: number;
+  earthshatterCd: number;
+  boltCd: number;
+  pulseCd: number;
+  hitFlashTimer: number;
+  blockFlashTimer: number;
+  statusText: string;
+  statusTimer: number;
+}
+
+interface Telegraph {
+  kind: 'earthshatter' | 'pulse';
+  owner: 'p1' | 'p2';
+  mesh: Mesh;
+  mat: MeshBasicMaterial;
+  x: number;
+  z: number;
+  y: number;
+  radius: number;
+  elapsed: number;
+  windup: number;
+  triggered: boolean;
+}
+
+interface Shockwave {
+  mesh: Mesh;
+  mat: MeshBasicMaterial;
+  elapsed: number;
+  duration: number;
+  maxRadius: number;
+}
+
+interface CrackDecal {
+  group: Group;
+  mat: MeshBasicMaterial;
+  elapsed: number;
+  duration: number;
+}
+
+interface Projectile {
+  owner: 'p1' | 'p2';
+  mesh: Mesh;
+  trail: Mesh;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vz: number;
+  life: number;
+  damage: number;
+  deflected: boolean;
+}
+
+/**
+ * Lightweight, mobile-friendly combat controller implementing:
+ * - Warrior (P1): Earthshatter (telegraphed crack + shockwave) & Sword Guard (0.15s perfect deflect)
+ * - Sorceress (P2): Crimson Bolt (curved readable projectile) & Telekinetic Pulse (knockback wave)
+ * - Shared HP, stamina, cooldowns, 0.20s dodge i-frames, single-hit-per-attack enforcement.
+ */
+export interface CombatImpactEvent {
+  readonly kind: 'earthshatter' | 'pulse' | 'bolt' | 'parry';
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+export class CombatSystem {
+  readonly group = new Group();
+  readonly p1: FighterStats;
+  readonly p2: FighterStats;
+  onImpact: ((event: CombatImpactEvent) => void) | null = null;
+
+  private readonly telegraphs: Telegraph[] = [];
+  private readonly waves: Shockwave[] = [];
+  private readonly cracks: CrackDecal[] = [];
+  private readonly projectiles: Projectile[] = [];
+
+  private readonly ringGeo = new RingGeometry(0.84, 1.0, 40);
+  private readonly sphereGeo = new SphereGeometry(0.24, 14, 10);
+  private readonly trailGeo = new SphereGeometry(0.14, 10, 8);
+  private readonly crackBarGeo = new PlaneGeometry(1.0, 0.14);
+
+  constructor() {
+    this.group.name = 'combat_fx';
+    this.p1 = this.makeStats();
+    this.p2 = this.makeStats();
+  }
+
+  private makeStats(): FighterStats {
+    return {
+      hp: 100,
+      maxHp: 100,
+      stamina: 100,
+      maxStamina: 100,
+      guarding: false,
+      perfectGuardTimer: 0,
+      dodgeIFrameTimer: 0,
+      earthshatterCd: 0,
+      boltCd: 0,
+      pulseCd: 0,
+      hitFlashTimer: 0,
+      blockFlashTimer: 0,
+      statusText: '',
+      statusTimer: 0,
+    };
+  }
+
+  reset(): void {
+    Object.assign(this.p1, this.makeStats());
+    Object.assign(this.p2, this.makeStats());
+    for (const t of this.telegraphs) this.group.remove(t.mesh);
+    for (const w of this.waves) this.group.remove(w.mesh);
+    for (const c of this.cracks) this.group.remove(c.group);
+    for (const p of this.projectiles) {
+      this.group.remove(p.mesh, p.trail);
+    }
+    this.telegraphs.length = 0;
+    this.waves.length = 0;
+    this.cracks.length = 0;
+    this.projectiles.length = 0;
+  }
+
+  private setBanner(stats: FighterStats, text: string): void {
+    stats.statusText = text;
+    stats.statusTimer = 0.85;
+  }
+
+  /** Trigger Earthshatter for P1 (wind-up 0.85s, recovery 0.65s, cooldown 5.0s). */
+  triggerEarthshatter(rig: CharacterRig, groundY: number): boolean {
+    if (this.p1.earthshatterCd > 0 || this.p1.guarding) return false;
+    this.p1.earthshatterCd = 5.0;
+    rig.triggerMove('heavy');
+
+    const radius = 3.8;
+    const fx = rig.root.position.x + Math.sin(rig.locomotion.facingAngle) * 1.15;
+    const fz = rig.root.position.z + Math.cos(rig.locomotion.facingAngle) * 1.15;
+    const mat = new MeshBasicMaterial({
+      color: '#e86a12',
+      transparent: true,
+      opacity: 0.68,
+      side: DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new Mesh(this.ringGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(fx, groundY + 0.05, fz);
+    mesh.scale.setScalar(radius);
+    this.group.add(mesh);
+    this.telegraphs.push({
+      kind: 'earthshatter',
+      owner: 'p1',
+      mesh,
+      mat,
+      x: fx,
+      z: fz,
+      y: groundY,
+      radius,
+      elapsed: 0,
+      windup: 0.85,
+      triggered: false,
+    });
+    this.setBanner(this.p1, 'EARTHSHATTER');
+    return true;
+  }
+
+  /** Toggle Sword Guard for P1 (0.15s perfect-guard window on raise). */
+  setGuard(active: boolean): void {
+    if (active && !this.p1.guarding && this.p1.stamina > 8) {
+      this.p1.guarding = true;
+      this.p1.perfectGuardTimer = 0.15;
+    } else if (!active) {
+      this.p1.guarding = false;
+    }
+  }
+
+  /** Trigger Crimson Bolt for P2 (wind-up 0.55s, recovery 0.30s, cooldown 1.8s). */
+  triggerCrimsonBolt(p2: CharacterRig, p1: CharacterRig): boolean {
+    if (this.p2.boltCd > 0) return false;
+    this.p2.boltCd = 1.8;
+    p2.triggerMove('cast_bolt');
+    // Aim toward P1
+    const dx = p1.root.position.x - p2.root.position.x;
+    const dz = p1.root.position.z - p2.root.position.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const dirX = dx / len;
+    const dirZ = dz / len;
+    p2.locomotion.facingAngle = Math.atan2(dirX, dirZ);
+
+    const mat = new MeshBasicMaterial({ color: '#c80f32', transparent: true, opacity: 0.96 });
+    const tmat = new MeshBasicMaterial({ color: '#ff3355', transparent: true, opacity: 0.55 });
+    const mesh = new Mesh(this.sphereGeo, mat);
+    const trail = new Mesh(this.trailGeo, tmat);
+    const sx = p2.root.position.x + dirX * 0.8;
+    const sz = p2.root.position.z + dirZ * 0.8;
+    const sy = p2.root.position.y + 1.45;
+    mesh.position.set(sx, sy, sz);
+    trail.position.set(sx - dirX * 0.35, sy, sz - dirZ * 0.35);
+    this.group.add(mesh, trail);
+
+    this.projectiles.push({
+      owner: 'p2',
+      mesh,
+      trail,
+      x: sx,
+      y: sy,
+      z: sz,
+      vx: dirX * 8.6,
+      vz: dirZ * 8.6,
+      life: 2.6,
+      damage: 14,
+      deflected: false,
+    });
+    this.setBanner(this.p2, 'CRIMSON BOLT');
+    return true;
+  }
+
+  /** Trigger Telekinetic Pulse for P2 (wind-up 0.75s, recovery 0.45s, cooldown 4.0s). */
+  triggerPulse(p2: CharacterRig, groundY: number): boolean {
+    if (this.p2.pulseCd > 0) return false;
+    this.p2.pulseCd = 4.0;
+    p2.triggerMove('pulse');
+
+    const radius = 4.2;
+    const mat = new MeshBasicMaterial({
+      color: '#cc143c',
+      transparent: true,
+      opacity: 0.62,
+      side: DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new Mesh(this.ringGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(p2.root.position.x, groundY + 0.06, p2.root.position.z);
+    mesh.scale.setScalar(radius);
+    this.group.add(mesh);
+    this.telegraphs.push({
+      kind: 'pulse',
+      owner: 'p2',
+      mesh,
+      mat,
+      x: p2.root.position.x,
+      z: p2.root.position.z,
+      y: groundY,
+      radius,
+      elapsed: 0,
+      windup: 0.75,
+      triggered: false,
+    });
+    this.setBanner(this.p2, 'CRIMSON PULSE');
+    return true;
+  }
+
+  /** Notify combat system when a player starts a roll/slide for the 0.20s dodge window. */
+  notifyDodge(id: 'p1' | 'p2'): boolean {
+    const s = id === 'p1' ? this.p1 : this.p2;
+    if (s.stamina < 18) return false;
+    s.stamina = Math.max(0, s.stamina - 18);
+    s.dodgeIFrameTimer = 0.22;
+    return true;
+  }
+
+  private spawnShockwave(x: number, y: number, z: number, color: string, maxRadius: number): void {
+    const mat = new MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.9,
+      side: DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new Mesh(this.ringGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x, y + 0.08, z);
+    mesh.scale.setScalar(0.5);
+    this.group.add(mesh);
+    this.waves.push({ mesh, mat, elapsed: 0, duration: 0.45, maxRadius });
+  }
+
+  private spawnBranchingCrack(x: number, y: number, z: number): void {
+    const g = new Group();
+    g.position.set(x, y + 0.04, z);
+    const mat = new MeshBasicMaterial({
+      color: '#ffaa55',
+      transparent: true,
+      opacity: 0.85,
+      side: DoubleSide,
+      depthWrite: false,
+    });
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + (i % 2) * 0.2;
+      const bar = new Mesh(this.crackBarGeo, mat);
+      const len = 1.6 + (i % 3) * 0.7;
+      bar.scale.set(len, 1, 1);
+      bar.rotation.x = -Math.PI / 2;
+      bar.rotation.z = ang;
+      bar.position.set(Math.cos(ang) * len * 0.48, 0, Math.sin(ang) * len * 0.48);
+      g.add(bar);
+    }
+    this.group.add(g);
+    this.cracks.push({ group: g, mat, elapsed: 0, duration: 2.2 });
+  }
+
+  private applyDamage(target: FighterStats, amount: number, label: string): void {
+    if (target.dodgeIFrameTimer > 0) {
+      this.setBanner(target, 'DODGED!');
+      return;
+    }
+    target.hp = Math.max(0, target.hp - amount);
+    target.hitFlashTimer = 0.22;
+    this.setBanner(target, label);
+    if (target.hp <= 0) {
+      this.setBanner(target, 'KO!');
+    }
+  }
+
+  update(delta: number, p1Rig: CharacterRig, p2Rig: CharacterRig): void {
+    const dt = Math.min(delta, 0.1);
+
+    for (const s of [this.p1, this.p2]) {
+      s.earthshatterCd = Math.max(0, s.earthshatterCd - dt);
+      s.boltCd = Math.max(0, s.boltCd - dt);
+      s.pulseCd = Math.max(0, s.pulseCd - dt);
+      s.perfectGuardTimer = Math.max(0, s.perfectGuardTimer - dt);
+      s.dodgeIFrameTimer = Math.max(0, s.dodgeIFrameTimer - dt);
+      s.hitFlashTimer = Math.max(0, s.hitFlashTimer - dt);
+      s.blockFlashTimer = Math.max(0, s.blockFlashTimer - dt);
+      if (s.statusTimer > 0) {
+        s.statusTimer -= dt;
+        if (s.statusTimer <= 0) s.statusText = '';
+      }
+      if (s.guarding) {
+        s.stamina = Math.max(0, s.stamina - 14 * dt);
+        if (s.stamina <= 0) s.guarding = false;
+      } else {
+        s.stamina = Math.min(s.maxStamina, s.stamina + 20 * dt);
+      }
+    }
+
+    // Telegraphs -> exact impact events!
+    for (let i = this.telegraphs.length - 1; i >= 0; i--) {
+      const t = this.telegraphs[i]!;
+      t.elapsed += dt;
+      const p = Math.min(1, t.elapsed / t.windup);
+      t.mat.opacity = 0.22 + p * 0.58;
+      if (t.elapsed >= t.windup && !t.triggered) {
+        t.triggered = true;
+        if (t.kind === 'earthshatter') {
+          this.spawnBranchingCrack(t.x, t.y, t.z);
+          this.spawnShockwave(t.x, t.y, t.z, '#ffaa44', t.radius * 1.15);
+          this.onImpact?.({ kind: 'earthshatter', x: t.x, y: t.y + 0.1, z: t.z });
+          const dist = Math.hypot(p2Rig.root.position.x - t.x, p2Rig.root.position.z - t.z);
+          if (dist <= t.radius) {
+            this.applyDamage(this.p2, 22, '-22 SHATTER');
+          }
+        } else {
+          this.spawnShockwave(t.x, t.y, t.z, '#ff2b55', t.radius * 1.12);
+          this.onImpact?.({ kind: 'pulse', x: t.x, y: t.y + 0.25, z: t.z });
+          const dx = p1Rig.root.position.x - t.x;
+          const dz = p1Rig.root.position.z - t.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist <= t.radius) {
+            const dmg = this.p1.guarding ? 8 : 16;
+            this.applyDamage(this.p1, dmg, this.p1.guarding ? 'BLOCKED -8' : '-16 PULSE');
+            // Push P1 back even if blocking!
+            const nx = dist > 0.01 ? dx / dist : 1;
+            const nz = dist > 0.01 ? dz / dist : 0;
+            p1Rig.locomotion.x += nx * 2.2;
+            p1Rig.locomotion.z += nz * 2.2;
+          }
+        }
+        this.group.remove(t.mesh);
+        t.mat.dispose();
+        this.telegraphs.splice(i, 1);
+      }
+    }
+
+    // Shockwaves
+    for (let i = this.waves.length - 1; i >= 0; i--) {
+      const w = this.waves[i]!;
+      w.elapsed += dt;
+      const p = w.elapsed / w.duration;
+      if (p >= 1) {
+        this.group.remove(w.mesh);
+        w.mat.dispose();
+        this.waves.splice(i, 1);
+      } else {
+        w.mesh.scale.setScalar(0.5 + p * w.maxRadius);
+        w.mat.opacity = (1 - p) * 0.9;
+      }
+    }
+
+    // Branching cracks fade out cleanly
+    for (let i = this.cracks.length - 1; i >= 0; i--) {
+      const c = this.cracks[i]!;
+      c.elapsed += dt;
+      if (c.elapsed >= c.duration) {
+        this.group.remove(c.group);
+        c.mat.dispose();
+        this.cracks.splice(i, 1);
+      } else {
+        c.mat.opacity = (1 - c.elapsed / c.duration) * 0.85;
+      }
+    }
+
+    // Crimson Bolt projectiles (block, perfect-deflect, dodge!)
+    const forward = new Vector3();
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const pr = this.projectiles[i]!;
+      pr.life -= dt;
+      pr.x += pr.vx * dt;
+      pr.z += pr.vz * dt;
+      pr.mesh.position.set(pr.x, pr.y, pr.z);
+      pr.trail.position.set(pr.x - pr.vx * 0.045, pr.y, pr.z - pr.vz * 0.045);
+
+      const targetRig = pr.owner === 'p2' ? p1Rig : p2Rig;
+      const targetStats = pr.owner === 'p2' ? this.p1 : this.p2;
+      const dist = Math.hypot(targetRig.root.position.x - pr.x, targetRig.root.position.z - pr.z);
+      let remove = pr.life <= 0;
+
+      if (dist < 0.88) {
+        if (targetStats.dodgeIFrameTimer > 0) {
+          this.setBanner(targetStats, 'DODGED!');
+        } else if (pr.owner === 'p2' && targetStats.guarding) {
+          // Check front-facing angle for Sword Guard
+          forward.set(Math.sin(targetRig.locomotion.facingAngle), 0, Math.cos(targetRig.locomotion.facingAngle));
+          const incX = -pr.vx;
+          const incZ = -pr.vz;
+          const incLen = Math.hypot(incX, incZ) || 1;
+          const dot = (forward.x * incX + forward.z * incZ) / incLen;
+          if (dot > 0.2) {
+            targetStats.blockFlashTimer = 0.25;
+            if (targetStats.perfectGuardTimer > 0) {
+              // Perfect parry DEFLECTS the bolt back at P2!
+              pr.owner = 'p1';
+              pr.deflected = true;
+              pr.vx = -pr.vx * 1.25;
+              pr.vz = -pr.vz * 1.25;
+              pr.life = 2.0;
+              (pr.mesh.material as MeshBasicMaterial).color.set('#7beeff');
+              this.setBanner(targetStats, 'PARRY DEFLECT!');
+              this.onImpact?.({ kind: 'parry', x: pr.x, y: pr.y, z: pr.z });
+            } else {
+              targetStats.stamina = Math.max(0, targetStats.stamina - 22);
+              this.setBanner(targetStats, 'BLOCKED!');
+              this.onImpact?.({ kind: 'parry', x: pr.x, y: pr.y, z: pr.z });
+              remove = true;
+            }
+          } else {
+            this.applyDamage(targetStats, pr.damage, `-${pr.damage} BOLT`);
+            this.onImpact?.({ kind: 'bolt', x: pr.x, y: pr.y, z: pr.z });
+            remove = true;
+          }
+        } else {
+          this.applyDamage(targetStats, pr.damage, pr.deflected ? '-14 DEFLECT HIT' : `-${pr.damage} BOLT`);
+          this.onImpact?.({ kind: 'bolt', x: pr.x, y: pr.y, z: pr.z });
+          remove = true;
+        }
+      }
+
+      if (remove) {
+        this.group.remove(pr.mesh, pr.trail);
+        (pr.mesh.material as MeshBasicMaterial).dispose();
+        (pr.trail.material as MeshBasicMaterial).dispose();
+        this.projectiles.splice(i, 1);
+      }
+    }
+  }
+}

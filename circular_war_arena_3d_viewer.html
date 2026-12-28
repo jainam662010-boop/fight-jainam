@@ -1,0 +1,1107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Circular War Arena — 3D Asset Viewer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #585a5e;
+      font-family: 'Inter', sans-serif;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+    #viewport {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background: radial-gradient(circle at 50% 44%, #6c6f74 0%, #585a5e 52%, #44464a 100%);
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      outline: none;
+    }
+    .glass-bar {
+      background: rgba(20, 22, 26, 0.72);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.34);
+    }
+    .pill-btn {
+      transition: all 0.16s ease;
+      border: 1px solid transparent;
+    }
+    .pill-btn:hover {
+      background: rgba(255, 255, 255, 0.11);
+      color: #ffffff;
+    }
+    .pill-btn.active {
+      background: rgba(232, 198, 122, 0.22);
+      border-color: rgba(232, 198, 122, 0.55);
+      color: #fbe6b6;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="text-zinc-100">
+  <!-- 3D Canvas Viewport -->
+  <div id="viewport"></div>
+
+  <!-- Minimal Top-Left Asset Badge -->
+  <div class="fixed top-4 left-4 z-20 pointer-events-none">
+    <div class="glass-bar rounded-full px-4 py-2 flex items-center gap-2.5">
+      <span class="w-2 h-2 rounded-full bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.8)]"></span>
+      <span class="text-[11px] font-medium tracking-[0.12em] uppercase text-zinc-100">Circular War Arena</span>
+    </div>
+  </div>
+
+  <!-- Ultra-Minimalist Bottom Floating Pill Control Bar -->
+  <div class="fixed bottom-5 left-1/2 -translate-x-1/2 z-20 w-[calc(100%-1.5rem)] max-w-fit">
+    <div class="glass-bar rounded-full px-2 py-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar">
+      <!-- Camera Presets -->
+      <div class="flex items-center gap-1">
+        <button data-cam="iso" class="pill-btn active whitespace-nowrap text-[11px] font-medium px-3 py-1.5 rounded-full text-zinc-200">Iso</button>
+        <button data-cam="seal" class="pill-btn whitespace-nowrap text-[11px] font-medium px-3 py-1.5 rounded-full text-zinc-200">Seal</button>
+        <button data-cam="pillar" class="pill-btn whitespace-nowrap text-[11px] font-medium px-3 py-1.5 rounded-full text-zinc-200">Pillar</button>
+        <button data-cam="perimeter" class="pill-btn whitespace-nowrap text-[11px] font-medium px-3 py-1.5 rounded-full text-zinc-200">Perimeter</button>
+        <button data-cam="top" class="pill-btn whitespace-nowrap text-[11px] font-medium px-3 py-1.5 rounded-full text-zinc-200">Top</button>
+      </div>
+
+      <div class="w-px h-4 bg-white/15 mx-1.5 shrink-0"></div>
+
+      <!-- View Toggles -->
+      <div class="flex items-center gap-1">
+        <button id="btn-pulse" class="pill-btn active whitespace-nowrap text-[11px] font-medium px-3 py-1.5 rounded-full text-zinc-200">Pulse</button>
+        <button id="btn-embers" class="pill-btn active whitespace-nowrap text-[11px] font-medium px-3 py-1.5 rounded-full text-zinc-200">Embers</button>
+        <button id="btn-wire" class="pill-btn whitespace-nowrap text-[11px] font-medium px-3 py-1.5 rounded-full text-zinc-200">Wireframe</button>
+        <button id="btn-rotate" class="pill-btn whitespace-nowrap text-[11px] font-medium px-3 py-1.5 rounded-full text-zinc-200">Auto-Rotate</button>
+      </div>
+
+      <div class="w-px h-4 bg-white/15 mx-1.5 shrink-0"></div>
+
+      <!-- Export GLB Action -->
+      <button id="btn-export" class="whitespace-nowrap text-[11px] font-semibold px-3.5 py-1.5 rounded-full bg-amber-300/90 hover:bg-amber-200 text-zinc-950 transition flex items-center gap-1.5 shrink-0">
+        <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3" />
+        </svg>
+        <span>Export .GLB</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Subtle Status Toast -->
+  <div id="toast" class="fixed top-4 right-4 z-30 glass-bar rounded-full px-4 py-2 text-[11px] text-amber-200 opacity-0 transition-opacity duration-200 pointer-events-none"></div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+
+    // =========================================================================
+    // GLOBAL STATE & SCENE REFERENCES
+    // =========================================================================
+    let scene, camera, renderer, controls, arenaRoot;
+    let sealMaterial, runnelMaterial, sealLight, brazierLights = [];
+    let emberPoints, emberBasePositions, emberPhases, moteGroup;
+    let bannerMeshes = [];
+    let wireframeMaterials = [];
+    let pulseEnabled = true;
+    let embersEnabled = true;
+    let showWireframe = false;
+    let autoRotateEnabled = false;
+    let camLerpTarget = null;
+    const clock = new THREE.Clock();
+
+    const CAM_PRESETS = {
+      iso:       { pos: new THREE.Vector3(24.5, 18.2, 25.5), target: new THREE.Vector3(0, 2.1, 0) },
+      seal:      { pos: new THREE.Vector3(5.2, 3.4, 6.8),     target: new THREE.Vector3(0, 1.85, 0) },
+      pillar:    { pos: new THREE.Vector3(13.8, 7.6, 12.6),   target: new THREE.Vector3(5.4, 5.4, 9.4) },
+      perimeter: { pos: new THREE.Vector3(23.5, 5.8, 12.2),   target: new THREE.Vector3(0, 2.4, 0) },
+      top:       { pos: new THREE.Vector3(0.01, 41.0, 0.01), target: new THREE.Vector3(0, 1.0, 0) }
+    };
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.opacity = '1';
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => { el.style.opacity = '0'; }, 2400);
+    }
+
+    // =========================================================================
+    // PROCEDURAL PBR TEXTURE GENERATORS
+    // =========================================================================
+    function makeTex(size, drawFn, repeatX = 1, repeatY = 1, isSRGB = true) {
+      const c = document.createElement('canvas');
+      c.width = size;
+      c.height = size;
+      const ctx = c.getContext('2d');
+      drawFn(ctx, size);
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeatX, repeatY);
+      tex.anisotropy = 4;
+      if (isSRGB) tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    // Weathered mossy grey-green granite stonework (albedo, bump, roughness)
+    function createGraniteMaps(repeatX = 2, repeatY = 2) {
+      const map = makeTex(1024, (ctx, s) => {
+        ctx.fillStyle = '#585d5a';
+        ctx.fillRect(0, 0, s, s);
+
+        // Granite mineral speckle & moss patches
+        for (let i = 0; i < 6800; i++) {
+          const x = Math.random() * s;
+          const y = Math.random() * s;
+          const r = 1 + Math.random() * 8;
+          const moss = Math.random() > 0.74;
+          ctx.fillStyle = moss
+            ? `rgba(62,84,56,${0.1 + Math.random() * 0.18})`
+            : `rgba(${64 + Math.floor(Math.random() * 52)},${66 + Math.floor(Math.random() * 50)},${64 + Math.floor(Math.random() * 46)},0.2)`;
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Segmented masonry block seams
+        ctx.strokeStyle = 'rgba(22,24,22,0.72)';
+        ctx.lineWidth = 4;
+        const rows = 4;
+        const rowH = s / rows;
+        for (let r = 0; r < rows; r++) {
+          const y = r * rowH;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(s, y);
+          ctx.stroke();
+
+          const offset = (r % 2) * (s / 6);
+          const cols = 3;
+          for (let c = 0; c <= cols; c++) {
+            const x = (c * (s / cols) + offset) % s;
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x, y + rowH);
+            ctx.stroke();
+          }
+        }
+
+        // Fine hairline cracks
+        ctx.strokeStyle = 'rgba(20,22,20,0.48)';
+        ctx.lineWidth = 1.4;
+        for (let i = 0; i < 48; i++) {
+          let x = Math.random() * s;
+          let y = Math.random() * s;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          for (let k = 0; k < 4; k++) {
+            x += (Math.random() - 0.5) * 32;
+            y += (Math.random() - 0.5) * 32;
+            ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+      }, repeatX, repeatY, true);
+
+      const bumpMap = makeTex(512, (ctx, s) => {
+        ctx.fillStyle = '#929292';
+        ctx.fillRect(0, 0, s, s);
+        for (let i = 0; i < 3600; i++) {
+          const v = 96 + Math.floor(Math.random() * 84);
+          ctx.fillStyle = `rgba(${v},${v},${v},0.22)`;
+          ctx.fillRect(Math.random() * s, Math.random() * s, 3, 3);
+        }
+        ctx.strokeStyle = '#181818';
+        ctx.lineWidth = 6;
+        const rows = 4;
+        const rowH = s / rows;
+        for (let r = 0; r < rows; r++) {
+          const y = r * rowH;
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(s, y); ctx.stroke();
+          const offset = (r % 2) * (s / 6);
+          for (let c = 0; c <= 3; c++) {
+            const x = (c * (s / 3) + offset) % s;
+            ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + rowH); ctx.stroke();
+          }
+        }
+      }, repeatX, repeatY, false);
+
+      const roughnessMap = makeTex(512, (ctx, s) => {
+        ctx.fillStyle = '#c8c8c8';
+        ctx.fillRect(0, 0, s, s);
+        for (let i = 0; i < 1600; i++) {
+          const v = 150 + Math.floor(Math.random() * 90);
+          ctx.fillStyle = `rgba(${v},${v},${v},0.25)`;
+          ctx.beginPath();
+          ctx.arc(Math.random() * s, Math.random() * s, 3 + Math.random() * 14, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }, repeatX, repeatY, false);
+
+      return { map, bumpMap, roughnessMap };
+    }
+
+    // Radial Flagstone Paving Texture for the upper combat deck
+    function createRadialFloorMaps() {
+      const map = makeTex(1024, (ctx, s) => {
+        const cx = s / 2, cy = s / 2;
+        ctx.fillStyle = '#535856';
+        ctx.fillRect(0, 0, s, s);
+
+        // Stone variation
+        for (let i = 0; i < 5500; i++) {
+          const x = Math.random() * s, y = Math.random() * s;
+          const v = 64 + Math.floor(Math.random() * 44);
+          ctx.fillStyle = Math.random() > 0.8
+            ? 'rgba(66,82,58,0.16)'
+            : `rgba(${v},${v + 2},${v + 1},0.16)`;
+          ctx.fillRect(x, y, 2 + Math.random() * 5, 2 + Math.random() * 5);
+        }
+
+        // Concentric paving rings
+        ctx.strokeStyle = 'rgba(20,22,20,0.72)';
+        ctx.lineWidth = 4;
+        const radii = [165, 250, 340, 425, 495];
+        radii.forEach(r => {
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.stroke();
+        });
+
+        // Radial seams staggered per ring
+        for (let i = 0; i < radii.length - 1; i++) {
+          const r0 = radii[i], r1 = radii[i + 1];
+          const segs = 16 + i * 6;
+          const offset = (i % 2) * (Math.PI / segs);
+          for (let j = 0; j < segs; j++) {
+            const a = (j / segs) * Math.PI * 2 + offset;
+            ctx.beginPath();
+            ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+            ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+            ctx.stroke();
+          }
+        }
+      }, 1, 1, true);
+
+      const bumpMap = makeTex(1024, (ctx, s) => {
+        ctx.fillStyle = '#909090';
+        ctx.fillRect(0, 0, s, s);
+        ctx.strokeStyle = '#141414';
+        ctx.lineWidth = 7;
+        const radii = [165, 250, 340, 425, 495];
+        radii.forEach(r => {
+          ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+        });
+        for (let i = 0; i < radii.length - 1; i++) {
+          const r0 = radii[i], r1 = radii[i + 1];
+          const segs = 16 + i * 6;
+          const offset = (i % 2) * (Math.PI / segs);
+          for (let j = 0; j < segs; j++) {
+            const a = (j / segs) * Math.PI * 2 + offset;
+            ctx.beginPath();
+            ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+            ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+            ctx.stroke();
+          }
+        }
+      }, 1, 1, false);
+
+      return { map, bumpMap };
+    }
+
+    // Centerpiece 1024x1024 Golden-Cyan Arcane Floor Seal (albedo + emissive)
+    function createArcaneSealMaps() {
+      const drawSeal = (ctx, s, isEmissive) => {
+      const roughnessMap = makeTex(1024, (ctx, s) => {
+        ctx.fillStyle = '#c8c8c8';
+        ctx.fillRect(0, 0, s, s);
+
+        if (!isEmissive) {
+          // Dark stone flagstone texture beneath the seal
+          for (let i = 0; i < 3200; i++) {
+            const v = 38 + Math.floor(Math.random() * 28);
+            ctx.fillStyle = `rgba(${v},${v + 2},${v + 3},0.22)`;
+            ctx.fillRect(Math.random() * s, Math.random() * s, 3, 3);
+          }
+        }
+
+        // Golden-yellow to pale-cyan linear gradient across the seal
+        const glowGrad = ctx.createLinearGradient(cx - 380, cy - 380, cx + 380, cy + 380);
+        glowGrad.addColorStop(0.0, '#ffd45e');
+        glowGrad.addColorStop(0.45, '#ffe89c');
+        glowGrad.addColorStop(0.78, '#c5f2e6');
+        glowGrad.addColorStop(1.0, '#72e6ff');
+
+        ctx.save();
+        ctx.strokeStyle = glowGrad;
+        ctx.fillStyle = glowGrad;
+        ctx.shadowColor = '#ffd56a';
+        ctx.shadowBlur = isEmissive ? 22 : 10;
+
+        // Concentric thin glowing rings
+        const ringDefs = [
+          { r: 448, w: 6 }, { r: 432, w: 2.5 },
+          { r: 382, w: 4 }, { r: 318, w: 3 },
+          { r: 196, w: 3 }, { r: 132, w: 2 }
+        ];
+        ringDefs.forEach(({ r, w }) => {
+          ctx.lineWidth = w;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.stroke();
+        });
+
+        // Inscribed equilateral triangle + inner double line
+        const drawTri = (rad, lw) => {
+          ctx.lineWidth = lw;
+          ctx.beginPath();
+          for (let i = 0; i < 3; i++) {
+            const a = -Math.PI / 2 + i * (Math.PI * 2 / 3);
+            const x = cx + Math.cos(a) * rad;
+            const y = cy + Math.sin(a) * rad;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.closePath();
+          ctx.stroke();
+        };
+        drawTri(380, 7);
+        drawTri(348, 3);
+
+        // Vertex node circles with arcane dots
+        for (let i = 0; i < 3; i++) {
+          const a = -Math.PI / 2 + i * (Math.PI * 2 / 3);
+          const vx = cx + Math.cos(a) * 356;
+          const vy = cy + Math.sin(a) * 356;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(vx, vy, 58, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(vx, vy, 16, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Mystical geometric runes/glyphs around the outer band
+        ctx.shadowBlur = isEmissive ? 14 : 6;
+        ctx.lineWidth = 3.2;
+        const runeCount = 24;
+        for (let i = 0; i < runeCount; i++) {
+          const a = (i / runeCount) * Math.PI * 2;
+          ctx.save();
+          ctx.translate(cx + Math.cos(a) * 408, cy + Math.sin(a) * 408);
+          ctx.rotate(a + Math.PI / 2);
+          // Procedural angular rune strokes
+          ctx.beginPath();
+          ctx.moveTo(0, -14); ctx.lineTo(0, 14);
+          if (i % 3 === 0) {
+            ctx.moveTo(-9, -6); ctx.lineTo(0, -14); ctx.lineTo(9, -6);
+            ctx.moveTo(-8, 6); ctx.lineTo(8, 12);
+          } else if (i % 3 === 1) {
+            ctx.moveTo(-8, -10); ctx.lineTo(8, 4);
+            ctx.moveTo(8, -10); ctx.lineTo(-8, 8);
+          } else {
+            ctx.moveTo(-9, 0); ctx.lineTo(0, -12); ctx.lineTo(9, 0); ctx.lineTo(0, 12); ctx.closePath();
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.restore();
+      };
+
+      const map = makeTex(1024, (ctx, s) => drawSeal(ctx, s, false), 1, 1, true);
+      const emissiveMap = makeTex(1024, (ctx, s) => drawSeal(ctx, s, true), 1, 1, true);
+      return { map, emissiveMap };
+    }
+
+    // Dark reddish-bronze iron relief panel texture for pillar pedestals
+    function createReliefPanelMap() {
+      return makeTex(256, (ctx, s) => {
+        ctx.fillStyle = '#361f1c';
+        ctx.fillRect(0, 0, s, s);
+        ctx.strokeStyle = '#734b3b';
+        ctx.lineWidth = 10;
+        ctx.strokeRect(14, 14, s - 28, s - 28);
+        ctx.lineWidth = 5;
+        ctx.strokeRect(36, 36, s - 72, s - 72);
+        ctx.beginPath();
+        ctx.moveTo(s / 2, 46);
+        ctx.lineTo(s - 56, s / 2);
+        ctx.lineTo(s / 2, s - 46);
+        ctx.lineTo(56, s / 2);
+        ctx.closePath();
+        ctx.stroke();
+      }, 1, 1, true);
+    }
+
+    // Hammered Bronze Trim Maps (albedo + bump)
+    function createHammeredBronzeMaps() {
+      const map = makeTex(512, (ctx, s) => {
+        ctx.fillStyle = '#6c5438';
+        ctx.fillRect(0, 0, s, s);
+        for (let i = 0; i < 1600; i++) {
+          const x = Math.random() * s, y = Math.random() * s, r = 4 + Math.random() * 14;
+          const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+          g.addColorStop(0, Math.random() > 0.45 ? 'rgba(205,168,108,0.18)' : 'rgba(34,26,18,0.24)');
+          g.addColorStop(1, 'rgba(108,84,56,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+        }
+      }, 2, 1, true);
+      const bumpMap = makeTex(512, (ctx, s) => {
+        ctx.fillStyle = '#808080';
+        ctx.fillRect(0, 0, s, s);
+        for (let i = 0; i < 1400; i++) {
+          const v = 90 + Math.floor(Math.random() * 85);
+          ctx.fillStyle = `rgba(${v},${v},${v},0.28)`;
+          ctx.beginPath(); ctx.arc(Math.random() * s, Math.random() * s, 3 + Math.random() * 11, 0, Math.PI * 2); ctx.fill();
+        }
+      }, 2, 1, false);
+      return { map, bumpMap };
+    }
+
+    // Tattered Dark-Crimson & Slate War Banner Texture
+    function createBannerMaps() {
+      const map = makeTex(512, (ctx, s) => {
+        const grad = ctx.createLinearGradient(0, 0, 0, s);
+        grad.addColorStop(0, '#4f1e1c');
+        grad.addColorStop(0.7, '#341514');
+        grad.addColorStop(1, '#1e1110');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, s, s);
+        // Woven cloth grain
+        for (let y = 0; y < s; y += 4) {
+          ctx.fillStyle = y % 8 === 0 ? 'rgba(255,220,180,0.04)' : 'rgba(0,0,0,0.16)';
+          ctx.fillRect(0, y, s, 2);
+        }
+        // Bronze border & mountain crest emblem
+        ctx.strokeStyle = '#b99356';
+        ctx.lineWidth = 18;
+        ctx.strokeRect(26, 26, s - 52, s - 92);
+        ctx.beginPath();
+        ctx.moveTo(s * 0.24, s * 0.62);
+        ctx.lineTo(s * 0.5, s * 0.26);
+        ctx.lineTo(s * 0.76, s * 0.62);
+        ctx.moveTo(s * 0.34, s * 0.62);
+        ctx.lineTo(s * 0.5, s * 0.42);
+        ctx.lineTo(s * 0.66, s * 0.62);
+        ctx.stroke();
+      }, 1, 1, true);
+      const bumpMap = makeTex(512, (ctx, s) => {
+        ctx.fillStyle = '#808080';
+        ctx.fillRect(0, 0, s, s);
+        for (let i = 0; i < 3200; i++) {
+          const v = 96 + Math.floor(Math.random() * 68);
+          ctx.fillStyle = `rgb(${v},${v},${v})`;
+          ctx.fillRect(Math.random() * s, Math.random() * s, 4, 2);
+        }
+      }, 2, 2, false);
+      return { map, bumpMap };
+    }
+
+    // =========================================================================
+    // BUILD CIRCULAR WAR ARENA
+    // =========================================================================
+    function buildWarArena() {
+      arenaRoot = new THREE.Group();
+      arenaRoot.name = 'circular_war_arena';
+      scene.add(arenaRoot);
+
+      const stoneMaps = createGraniteMaps(3, 1);
+      const stoneColMaps = createGraniteMaps(1, 2);
+      const floorMaps = createRadialFloorMaps();
+      const sealMaps = createArcaneSealMaps();
+      const reliefMap = createReliefPanelMap();
+      const bronzeMaps = createHammeredBronzeMaps();
+      const bannerMaps = createBannerMaps();
+
+      const matStone = new THREE.MeshStandardMaterial({
+        map: stoneMaps.map,
+        bumpMap: stoneMaps.bumpMap,
+        bumpScale: 0.045,
+        roughnessMap: stoneMaps.roughnessMap,
+        roughness: 0.88,
+        metalness: 0.06
+      });
+      const matColumnStone = new THREE.MeshStandardMaterial({
+        map: stoneColMaps.map,
+        bumpMap: stoneColMaps.bumpMap,
+        bumpScale: 0.036,
+        roughnessMap: stoneColMaps.roughnessMap,
+        roughness: 0.84,
+        metalness: 0.08
+      });
+      const matFloor = new THREE.MeshStandardMaterial({
+        map: floorMaps.map,
+        bumpMap: floorMaps.bumpMap,
+        bumpScale: 0.04,
+        roughness: 0.86,
+        metalness: 0.08
+      });
+      const matBronzeTrim = new THREE.MeshStandardMaterial({
+        map: bronzeMaps.map,
+        bumpMap: bronzeMaps.bumpMap,
+        bumpScale: 0.024,
+        color: '#b8945e',
+        roughness: 0.36,
+        metalness: 0.86
+      });
+      const matIron = new THREE.MeshStandardMaterial({
+        color: '#23262b',
+        roughness: 0.44,
+        metalness: 0.9
+      });
+      const matRelief = new THREE.MeshStandardMaterial({
+        map: reliefMap,
+        roughness: 0.52,
+        metalness: 0.72
+      });
+      const matBanner = new THREE.MeshStandardMaterial({
+        map: bannerMaps.map,
+        bumpMap: bannerMaps.bumpMap,
+        bumpScale: 0.025,
+        roughness: 0.92,
+        metalness: 0.05,
+        side: THREE.DoubleSide
+      });
+      const matFlame = new THREE.MeshBasicMaterial({
+        color: '#ffbe55',
+        transparent: true,
+        opacity: 0.88
+      });
+      const matFlameCore = new THREE.MeshBasicMaterial({
+        color: '#fff3c4'
+      });
+      sealMaterial = new THREE.MeshStandardMaterial({
+        map: sealMaps.map,
+        emissive: new THREE.Color('#ffcf75'),
+        emissiveMap: sealMaps.emissiveMap,
+        emissiveIntensity: 1.65,
+        roughness: 0.52,
+        metalness: 0.28
+      });
+      runnelMaterial = new THREE.MeshStandardMaterial({
+        color: '#2b3238',
+        emissive: new THREE.Color('#7ce6ff'),
+        emissiveIntensity: 0.72,
+        roughness: 0.4,
+        metalness: 0.65
+      });
+
+      wireframeMaterials = [matStone, matColumnStone, matFloor, matBronzeTrim, matIron, matRelief, matBanner, sealMaterial, runnelMaterial];
+
+      const add = (parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(x, y, z);
+        m.rotation.set(rx, ry, rz);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        parent.add(m);
+        return m;
+      };
+
+      // -----------------------------------------------------------------------
+      // 0. OUTER PERIMETER SANCTUARY RING, BROKEN PARAPETS, SLABS & ALCOVES
+      // -----------------------------------------------------------------------
+      const outerFloorR = 17.8;
+      add(arenaRoot, new THREE.CylinderGeometry(outerFloorR, outerFloorR + 0.35, 0.55, 64), matStone, 0, -0.24, 0);
+      add(arenaRoot, new THREE.TorusGeometry(outerFloorR - 0.15, 0.16, 8, 72), matBronzeTrim, 0, 0.06, 0, Math.PI / 2, 0, 0);
+
+      // Radial drainage/energy runnels cutting from outer ring toward the inner seal
+      for (let i = 0; i < 6; i++) {
+        const rAngle = (i * Math.PI) / 3 + Math.PI / 6;
+        const rGroup = new THREE.Group();
+        rGroup.rotation.y = rAngle;
+        arenaRoot.add(rGroup);
+
+        add(rGroup, new THREE.BoxGeometry(0.42, 0.08, 6.2), runnelMaterial, 0, 0.08, 12.8);
+        add(rGroup, new THREE.BoxGeometry(0.66, 0.06, 6.2), matBronzeTrim, 0, 0.05, 12.8);
+      }
+
+      // Broken perimeter parapet wall segments, corner brazier alcoves & fallen slabs
+      const segCount = 18;
+      for (let s = 0; s < segCount; s++) {
+        const a = (s / segCount) * Math.PI * 2;
+        const isAlcove = s % 3 === 0;
+        const segGroup = new THREE.Group();
+        segGroup.rotation.y = a;
+        arenaRoot.add(segGroup);
+
+        if (isAlcove) {
+          // Corner brazier alcove plinth
+          add(segGroup, new THREE.BoxGeometry(2.3, 1.55, 1.45), matStone, 0, 0.78, outerFloorR - 0.45);
+          add(segGroup, new THREE.BoxGeometry(2.5, 0.22, 1.65), matBronzeTrim, 0, 1.58, outerFloorR - 0.45);
+          // Alcove bowl & glowing ember bed
+          add(segGroup, new THREE.CylinderGeometry(0.76, 0.46, 0.56, 12), matIron, 0, 1.94, outerFloorR - 0.45);
+          add(segGroup, new THREE.TorusGeometry(0.74, 0.07, 8, 20), matBronzeTrim, 0, 2.2, outerFloorR - 0.45, Math.PI / 2, 0, 0);
+          add(segGroup, new THREE.ConeGeometry(0.55, 0.82, 7), matFlame, 0, 2.52, outerFloorR - 0.45);
+          const pLight = new THREE.PointLight('#ff9b3d', 2.2, 11, 1.8);
+          pLight.position.set(0, 2.85, outerFloorR - 0.45);
+          segGroup.add(pLight);
+          brazierLights.push({ light: pLight, base: 2.2, phase: s * 1.3 });
+        } else {
+          // Broken parapet wall with staggered ruined height
+          const h = 0.85 + ((s * 7) % 5) * 0.22;
+          const len = 3.6 + (s % 2) * 0.65;
+          add(segGroup, new THREE.BoxGeometry(len, h, 0.92), matStone, 0, h * 0.5, outerFloorR - 0.35);
+          if (s % 2 === 1) {
+            add(segGroup, new THREE.BoxGeometry(len * 0.55, 0.34, 1.02), matStone, -0.4, h + 0.14, outerFloorR - 0.35, 0, 0, -0.09);
+          }
+        }
+
+        // Fallen stone slabs & carved monolith shards scattered outside the parapet
+        if (s % 2 === 0) {
+          const slabDist = outerFloorR + 1.55 + (s % 3) * 0.65;
+          const slab = add(segGroup, new THREE.BoxGeometry(1.4, 0.36, 0.95), matStone, 0.35, 0.18, slabDist, 0.08, 0.38, 0.14);
+          slab.rotation.y = 0.4;
+        }
+        if (s % 6 === 1) {
+          // Upright carved obelisk/monolith shard
+          const shard = add(segGroup, new THREE.ConeGeometry(0.62, 3.8, 5), matColumnStone, -0.7, 1.75, outerFloorR + 2.35, -0.14, 0.4, 0.19);
+          add(segGroup, new THREE.BoxGeometry(1.3, 0.45, 1.3), matStone, -0.7, 0.22, outerFloorR + 2.35);
+          void shard;
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // 1. STEPPED STONE DAIS & 5 CONCENTRIC CURVED STAIR TIERS (WIDER)
+      // -----------------------------------------------------------------------
+      const tierCount = 5;
+      const baseHeight = 2.05;
+      const stepH = baseHeight / tierCount;
+      for (let i = 0; i < tierCount; i++) {
+        const outerR = 12.8 - i * 0.62;
+        const y = i * stepH + stepH * 0.5;
+        add(arenaRoot, new THREE.CylinderGeometry(outerR, outerR + 0.05, stepH, 56), matStone, 0, y, 0);
+        add(arenaRoot, new THREE.TorusGeometry(outerR - 0.02, 0.036, 6, 56), matStone, 0, (i + 1) * stepH - 0.015, 0, Math.PI / 2, 0, 0);
+      }
+
+      // Upper Combat Platform Radial Flagstone Deck
+      add(arenaRoot, new THREE.CylinderGeometry(9.72, 9.84, 0.16, 56), matFloor, 0, baseHeight - 0.05, 0);
+
+      // -----------------------------------------------------------------------
+      // 2. SUNKEN INNER RUNE RING, BEVELED BRONZE TRIM & ORBITING MOTES
+      // -----------------------------------------------------------------------
+      add(arenaRoot, new THREE.CylinderGeometry(4.78, 4.78, 0.06, 56), matIron, 0, baseHeight - 0.03, 0);
+      add(arenaRoot, new THREE.CylinderGeometry(4.56, 4.56, 0.08, 56), sealMaterial, 0, baseHeight + 0.01, 0);
+      add(arenaRoot, new THREE.TorusGeometry(4.64, 0.15, 12, 72), matBronzeTrim, 0, baseHeight + 0.06, 0, Math.PI / 2, 0, 0);
+      add(arenaRoot, new THREE.TorusGeometry(4.92, 0.08, 8, 72), matStone, 0, baseHeight + 0.04, 0, Math.PI / 2, 0, 0);
+
+      // Orbiting arcane motes above the seal
+      moteGroup = new THREE.Group();
+      moteGroup.position.set(0, baseHeight + 1.15, 0);
+      arenaRoot.add(moteGroup);
+      const moteGeo = new THREE.OctahedronGeometry(0.11, 0);
+      const moteMat = new THREE.MeshBasicMaterial({ color: '#ffe599' });
+      for (let m = 0; m < 12; m++) {
+        const a = (m / 12) * Math.PI * 2;
+        const r = 2.4 + (m % 3) * 0.72;
+        const mote = new THREE.Mesh(moteGeo, moteMat);
+        mote.position.set(Math.cos(a) * r, (m % 2 === 0 ? 0.25 : -0.15), Math.sin(a) * r);
+        moteGroup.add(mote);
+      }
+
+      // -----------------------------------------------------------------------
+      // 3. SIX SYMMETRICAL PILLARS, BRAZIERS, BANNERS, RACKS & CHAIN SWAGS
+      // -----------------------------------------------------------------------
+      const linkGeo = new THREE.TorusGeometry(0.125, 0.032, 7, 14);
+      const buildHelixChain = (parent, radius, yStart, yEnd, turns, linksPerTurn) => {
+        const total = Math.floor(turns * linksPerTurn);
+        for (let i = 0; i <= total; i++) {
+          const t = i / total;
+          const angle = t * turns * Math.PI * 2;
+          const y = THREE.MathUtils.lerp(yStart, yEnd, t) + Math.sin(angle * 2) * 0.05;
+          const r = radius + Math.sin(t * Math.PI) * 0.035;
+          const link = new THREE.Mesh(linkGeo, matIron);
+          link.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
+          link.rotation.set((i % 2 === 0 ? 0.25 : Math.PI / 2), -angle, 0.35);
+          link.castShadow = true;
+          parent.add(link);
+        }
+      };
+
+      const pillarTopPositions = [];
+
+      for (let i = 0; i < 6; i++) {
+        const angle = (i * Math.PI) / 3;
+        const pGroup = new THREE.Group();
+        pGroup.rotation.y = angle;
+        arenaRoot.add(pGroup);
+
+        const colDist = 10.25;
+
+        // Sloped Buttress cutting across the 5 curved stairs
+        add(pGroup, new THREE.BoxGeometry(2.55, baseHeight + 0.18, 3.1), matStone, 0, baseHeight * 0.5 + 0.05, colDist + 1.05);
+        add(pGroup, new THREE.BoxGeometry(0.36, baseHeight * 0.68, 2.9), matStone, -1.28, baseHeight * 0.35, colDist + 1.25, 0.22, 0, 0);
+        add(pGroup, new THREE.BoxGeometry(0.36, baseHeight * 0.68, 2.9), matStone, 1.28, baseHeight * 0.35, colDist + 1.25, 0.22, 0, 0);
+
+        // Shield & Spear Rack flanking alternate stair landings
+        if (i % 2 === 0) {
+          [-1.65, 1.65].forEach((rx, rIdx) => {
+            const rack = new THREE.Group();
+            rack.position.set(rx, baseHeight, colDist - 1.25);
+            pGroup.add(rack);
+            add(rack, new THREE.CylinderGeometry(0.56, 0.62, 0.14, 16), matBronzeTrim, 0, 0.72, 0, Math.PI / 2, 0, 0);
+            add(rack, new THREE.CylinderGeometry(0.18, 0.18, 0.18, 12), matIron, 0, 0.72, 0.06, Math.PI / 2, 0, 0);
+            add(rack, new THREE.CylinderGeometry(0.04, 0.04, 2.4, 8), matIron, rIdx === 0 ? -0.35 : 0.35, 1.2, -0.22, 0.08, 0, 0);
+          });
+        }
+
+        // Square Pedestal with Bronze Trim & Recessed Relief Panels
+        const ped = new THREE.Group();
+        ped.position.set(0, baseHeight + 0.88, colDist);
+        pGroup.add(ped);
+        add(ped, new THREE.BoxGeometry(2.04, 1.76, 2.04), matColumnStone, 0, 0, 0);
+        add(ped, new THREE.BoxGeometry(2.24, 0.24, 2.24), matBronzeTrim, 0, -0.82, 0);
+        add(ped, new THREE.BoxGeometry(2.22, 0.22, 2.22), matBronzeTrim, 0, 0.82, 0);
+
+        [[0, 0, 1.03, 0], [0, 0, -1.03, Math.PI], [1.03, 0, 0, Math.PI / 2], [-1.03, 0, 0, -Math.PI / 2]].forEach(([px, py, pz, ry]) => {
+          add(ped, new THREE.PlaneGeometry(1.26, 1.12), matRelief, px, py, pz, 0, ry, 0);
+        });
+
+        // Tall Classical Column (~6.4 units high)
+        const colBaseY = baseHeight + 1.76;
+        add(pGroup, new THREE.CylinderGeometry(0.88, 0.98, 0.26, 24), matColumnStone, 0, colBaseY + 0.13, colDist);
+        add(pGroup, new THREE.TorusGeometry(0.84, 0.12, 10, 24), matBronzeTrim, 0, colBaseY + 0.28, colDist, Math.PI / 2, 0, 0);
+        add(pGroup, new THREE.CylinderGeometry(0.62, 0.74, 5.45, 18), matColumnStone, 0, colBaseY + 3.04, colDist);
+        add(pGroup, new THREE.TorusGeometry(0.65, 0.075, 8, 24), matBronzeTrim, 0, colBaseY + 5.76, colDist, Math.PI / 2, 0, 0);
+        add(pGroup, new THREE.CylinderGeometry(1.02, 0.65, 0.4, 24), matColumnStone, 0, colBaseY + 6.02, colDist);
+        add(pGroup, new THREE.BoxGeometry(2.22, 0.34, 2.22), matStone, 0, colBaseY + 6.38, colDist);
+
+        // Ornate Bronze/Iron Brazier perched atop every pillar
+        const bY = colBaseY + 6.55;
+        add(pGroup, new THREE.CylinderGeometry(1.08, 0.56, 0.74, 14), matIron, 0, bY + 0.37, colDist);
+        add(pGroup, new THREE.TorusGeometry(1.06, 0.09, 8, 24), matBronzeTrim, 0, bY + 0.74, colDist, Math.PI / 2, 0, 0);
+        add(pGroup, new THREE.ConeGeometry(0.76, 1.25, 8), matFlame, 0, bY + 1.32, colDist);
+        add(pGroup, new THREE.ConeGeometry(0.38, 0.78, 8), matFlameCore, 0, bY + 1.18, colDist);
+
+        const bLight = new THREE.PointLight('#ffaa44', 3.6, 16, 1.7);
+        bLight.position.set(0, bY + 1.65, colDist);
+        pGroup.add(bLight);
+        brazierLights.push({ light: bLight, base: 3.6, phase: i * 1.1 });
+
+        const worldTop = new THREE.Vector3(Math.sin(angle) * colDist, bY + 1.25, Math.cos(angle) * colDist);
+        pillarTopPositions.push(worldTop);
+
+        // Interlocking Dark Iron Chains wrapped around lower shafts
+        const chainHost = new THREE.Group();
+        chainHost.position.set(0, colBaseY, colDist);
+        pGroup.add(chainHost);
+        buildHelixChain(chainHost, 0.79, 0.22, i % 2 === 0 ? 2.15 : 1.18, i % 2 === 0 ? 3.5 : 2.1, 16);
+
+        // Hanging Tattered War Banner on inward face of pillar
+        const bannerGeo = new THREE.PlaneGeometry(1.12, 2.75, 6, 12);
+        const bPos = bannerGeo.attributes.position;
+        for (let k = 0; k < bPos.count; k++) {
+          const by = bPos.getY(k);
+          const bx = bPos.getX(k);
+          const t = (1.375 - by) / 2.75;
+          bPos.setZ(k, Math.sin(t * 5.0 + i) * 0.09 * t);
+          if (t > 0.88) bPos.setY(k, by - Math.abs(Math.sin(bx * 8)) * 0.22);
+        }
+        bannerGeo.computeVertexNormals();
+        add(pGroup, new THREE.CylinderGeometry(0.05, 0.05, 1.48, 8), matBronzeTrim, 0, colBaseY + 4.95, colDist - 0.72, 0, 0, Math.PI / 2);
+        const banner = add(pGroup, bannerGeo, matBanner, 0, colBaseY + 3.52, colDist - 0.74);
+        bannerMeshes.push({ mesh: banner, phase: i * 0.9 });
+      }
+
+      // Catenary Iron Chain Swags connecting adjacent pillar capitals
+      for (let i = 0; i < 6; i++) {
+        const a1 = (i * Math.PI) / 3;
+        const a2 = ((i + 1) * Math.PI) / 3;
+        const r = 10.25;
+        const yTop = baseHeight + 1.76 + 6.15;
+        const p1 = new THREE.Vector3(Math.cos(a1) * r, yTop, Math.sin(a1) * r);
+        const p2 = new THREE.Vector3(Math.cos(a2) * r, yTop, Math.sin(a2) * r);
+        const sag = i % 2 === 0 ? 1.55 : 0.95;
+        const links = 16;
+        for (let k = 1; k < links; k++) {
+          const t = k / links;
+          const pt = new THREE.Vector3().lerpVectors(p1, p2, t);
+          pt.y -= Math.sin(t * Math.PI) * sag;
+          const link = add(arenaRoot, linkGeo, matIron, pt.x, pt.y, pt.z, t * Math.PI, a1 + 0.5, 0);
+          link.scale.setScalar(1.35);
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // 4. ANIMATED EMBER & SPARK PARTICLE SYSTEM
+      // -----------------------------------------------------------------------
+      const emberCount = 240;
+      const emberPositions = new Float32Array(emberCount * 3);
+      emberBasePositions = new Float32Array(emberCount * 3);
+      emberPhases = new Float32Array(emberCount);
+
+      for (let i = 0; i < emberCount; i++) {
+        const src = pillarTopPositions[i % pillarTopPositions.length];
+        const spreadR = 0.35 + Math.random() * 1.45;
+        const ang = Math.random() * Math.PI * 2;
+        const x = src.x + Math.cos(ang) * spreadR;
+        const y = src.y + Math.random() * 4.6;
+        const z = src.z + Math.sin(ang) * spreadR;
+        emberPositions[i * 3] = emberBasePositions[i * 3] = x;
+        emberPositions[i * 3 + 1] = emberBasePositions[i * 3 + 1] = y;
+        emberPositions[i * 3 + 2] = emberBasePositions[i * 3 + 2] = z;
+        emberPhases[i] = Math.random() * Math.PI * 2;
+      }
+
+      const emberGeo = new THREE.BufferGeometry();
+      emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPositions, 3));
+      const emberMat = new THREE.PointsMaterial({
+        color: '#ffc966',
+        size: 0.16,
+        transparent: true,
+        opacity: 0.88,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      emberPoints = new THREE.Points(emberGeo, emberMat);
+      arenaRoot.add(emberPoints);
+    }
+
+      // Upper Combat Platform Radial Flagstone Deck
+      add(arenaRoot, new THREE.CylinderGeometry(7.72, 7.82, 0.14, 48), matFloor, 0, baseHeight - 0.05, 0);
+
+      // -----------------------------------------------------------------------
+      // 2. RECESSED INNER SEAL & DARK BRONZE TRIM RING
+      // -----------------------------------------------------------------------
+      add(arenaRoot, new THREE.CylinderGeometry(3.86, 3.86, 0.05, 48), sealMaterial, 0, baseHeight + 0.01, 0);
+      add(arenaRoot, new THREE.TorusGeometry(3.92, 0.12, 10, 64), matBronzeTrim, 0, baseHeight + 0.045, 0, Math.PI / 2, 0, 0);
+      add(arenaRoot, new THREE.TorusGeometry(4.12, 0.06, 8, 64), matStone, 0, baseHeight + 0.035, 0, Math.PI / 2, 0, 0);
+
+      // -----------------------------------------------------------------------
+      // 3. SIX SYMMETRICAL PILLARS, BUTTRESSES & INTERLOCKING IRON CHAINS
+      // -----------------------------------------------------------------------
+      const linkGeo = new THREE.TorusGeometry(0.11, 0.028, 7, 14);
+      const buildHelixChain = (parent, radius, yStart, yEnd, turns, linksPerTurn) => {
+        const total = Math.floor(turns * linksPerTurn);
+        for (let i = 0; i <= total; i++) {
+          const t = i / total;
+          const angle = t * turns * Math.PI * 2;
+          const y = THREE.MathUtils.lerp(yStart, yEnd, t) + Math.sin(angle * 2) * 0.045;
+          const r = radius + Math.sin(t * Math.PI) * 0.03;
+          const link = new THREE.Mesh(linkGeo, matIron);
+          link.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
+          link.rotation.set(
+            (i % 2 === 0 ? 0.25 : Math.PI / 2),
+            -angle,
+            0.35
+          );
+          link.castShadow = true;
+          parent.add(link);
+        }
+      };
+
+      for (let i = 0; i < 6; i++) {
+        const angle = (i * Math.PI) / 3;
+        const pGroup = new THREE.Group();
+        pGroup.rotation.y = angle;
+        arenaRoot.add(pGroup);
+
+        const colDist = 8.15;
+
+        // Sloped Buttress cutting cleanly across the 5 curved stairs
+        add(pGroup, new THREE.BoxGeometry(2.15, baseHeight + 0.16, 2.55), matStone, 0, baseHeight * 0.5 + 0.05, colDist + 0.85);
+        // Side cheek walls on the buttress
+        add(pGroup, new THREE.BoxGeometry(0.32, baseHeight * 0.65, 2.4), matStone, -1.08, baseHeight * 0.34, colDist + 1.05, 0.22, 0, 0);
+        add(pGroup, new THREE.BoxGeometry(0.32, baseHeight * 0.65, 2.4), matStone, 1.08, baseHeight * 0.34, colDist + 1.05, 0.22, 0, 0);
+
+        // Small stone bollard posts at the lower outer corners of the stairs
+        [-1.12, 1.12].forEach(bx => {
+          add(pGroup, new THREE.BoxGeometry(0.68, 0.88, 0.68), matStone, bx, 0.44, colDist + 2.15);
+          add(pGroup, new THREE.BoxGeometry(0.76, 0.14, 0.76), matStone, bx, 0.9, colDist + 2.15);
+        });
+
+        // Square Pedestal with Recessed Dark Reddish-Bronze Iron Relief Panels
+        const ped = new THREE.Group();
+        ped.position.set(0, baseHeight + 0.78, colDist);
+        pGroup.add(ped);
+
+        add(ped, new THREE.BoxGeometry(1.76, 1.56, 1.76), matColumnStone, 0, 0, 0);
+        add(ped, new THREE.BoxGeometry(1.94, 0.22, 1.94), matStone, 0, -0.72, 0);
+        add(ped, new THREE.BoxGeometry(1.92, 0.2, 1.92), matStone, 0, 0.72, 0);
+
+        // 4 relief panels on the pedestal faces
+        [[0, 0, 0.89, 0], [0, 0, -0.89, Math.PI], [0.89, 0, 0, Math.PI / 2], [-0.89, 0, 0, -Math.PI / 2]].forEach(([px, py, pz, ry]) => {
+          add(ped, new THREE.PlaneGeometry(1.06, 0.96), matRelief, px, py, pz, 0, ry, 0);
+        });
+
+        // Tall Classical Column (~5.2 units high)
+        const colBaseY = baseHeight + 1.56;
+        // Molded Attic Base
+        add(pGroup, new THREE.CylinderGeometry(0.76, 0.84, 0.22, 24), matColumnStone, 0, colBaseY + 0.11, colDist);
+        add(pGroup, new THREE.TorusGeometry(0.72, 0.1, 10, 24), matColumnStone, 0, colBaseY + 0.24, colDist, Math.PI / 2, 0, 0);
+        // Tapered Fluted Shaft
+        add(pGroup, new THREE.CylinderGeometry(0.54, 0.64, 4.35, 16), matColumnStone, 0, colBaseY + 2.48, colDist);
+        // Necking Ring & Flared Echinus
+        add(pGroup, new THREE.TorusGeometry(0.56, 0.06, 8, 24), matColumnStone, 0, colBaseY + 4.66, colDist, Math.PI / 2, 0, 0);
+        add(pGroup, new THREE.CylinderGeometry(0.86, 0.56, 0.34, 24), matColumnStone, 0, colBaseY + 4.86, colDist);
+        // Heavy Square Abacus Capital
+        add(pGroup, new THREE.BoxGeometry(1.88, 0.28, 1.88), matStone, 0, colBaseY + 5.16, colDist);
+        add(pGroup, new THREE.BoxGeometry(1.66, 0.12, 1.66), matColumnStone, 0, colBaseY + 5.34, colDist);
+
+        // Interlocking Dark Iron Chains wrapped around lower shafts & pedestals
+        const chainHost = new THREE.Group();
+        chainHost.position.set(0, colBaseY, colDist);
+        pGroup.add(chainHost);
+        const turns = i % 2 === 0 ? 3.2 : 1.9;
+        const height = i % 2 === 0 ? 1.55 : 0.88;
+        buildHelixChain(chainHost, 0.68, 0.18, height, turns, 16);
+      }
+    }
+
+    // =========================================================================
+    // UI CONTROLS & GLB EXPORT
+    // =========================================================================
+    function setupUI() {
+      const camBtns = document.querySelectorAll('[data-cam]');
+      camBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          const p = CAM_PRESETS[btn.dataset.cam];
+          if (!p) return;
+          camLerpTarget = { pos: p.pos.clone(), target: p.target.clone() };
+          camBtns.forEach(b => b.classList.toggle('active', b === btn));
+        });
+      });
+
+      document.getElementById('btn-pulse').addEventListener('click', (e) => {
+        pulseEnabled = !pulseEnabled;
+        e.currentTarget.classList.toggle('active', pulseEnabled);
+        if (!pulseEnabled) {
+          sealMaterial.emissiveIntensity = 1.65;
+          runnelMaterial.emissiveIntensity = 0.72;
+          sealLight.intensity = 3.6;
+        }
+      });
+
+      document.getElementById('btn-embers').addEventListener('click', (e) => {
+        embersEnabled = !embersEnabled;
+        e.currentTarget.classList.toggle('active', embersEnabled);
+        if (emberPoints) emberPoints.visible = embersEnabled;
+      });
+
+      document.getElementById('btn-wire').addEventListener('click', (e) => {
+        showWireframe = !showWireframe;
+        e.currentTarget.classList.toggle('active', showWireframe);
+        wireframeMaterials.forEach(m => { m.wireframe = showWireframe; });
+      });
+
+      document.getElementById('btn-rotate').addEventListener('click', (e) => {
+        autoRotateEnabled = !autoRotateEnabled;
+        e.currentTarget.classList.toggle('active', autoRotateEnabled);
+        controls.autoRotate = autoRotateEnabled;
+        controls.autoRotateSpeed = 0.9;
+      });
+
+      document.getElementById('btn-export').addEventListener('click', () => {
+        showToast('Exporting war_arena.glb...');
+        const exporter = new GLTFExporter();
+        exporter.parse(
+          arenaRoot,
+          (result) => {
+            const blob = new Blob([result], { type: 'model/gltf-binary' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'war_arena.glb';
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('Downloaded war_arena.glb');
+          },
+          (err) => {
+            console.error(err);
+            showToast('Export failed — see console');
+          },
+          { binary: true }
+        );
+      });
+    }
+
+    function onResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+
+      if (pulseEnabled && sealMaterial) {
+        const wave = Math.sin(t * 2.1);
+        sealMaterial.emissiveIntensity = 1.56 + wave * 0.52;
+        runnelMaterial.emissiveIntensity = 0.68 + wave * 0.34;
+        sealLight.intensity = 3.4 + wave * 1.1;
+      }
+
+      if (moteGroup) {
+        moteGroup.rotation.y = t * 0.32;
+        moteGroup.children.forEach((m, idx) => {
+          m.position.y = (idx % 2 === 0 ? 0.25 : -0.15) + Math.sin(t * 2.2 + idx) * 0.18;
+        });
+      }
+
+      bannerMeshes.forEach(({ mesh, phase }) => {
+        mesh.rotation.x = Math.sin(t * 2.4 + phase) * 0.055;
+      });
+
+      brazierLights.forEach(({ light, base, phase }) => {
+        light.intensity = base + Math.sin(t * 8.5 + phase) * 0.55 + Math.cos(t * 13.0 + phase) * 0.25;
+      });
+
+      if (embersEnabled && emberPoints) {
+        const pos = emberPoints.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const ph = emberPhases[i];
+          const rise = ((t * 0.85 + ph) % 4.6);
+          pos.setX(i, emberBasePositions[i * 3] + Math.sin(t * 1.7 + ph) * 0.35);
+          pos.setY(i, emberBasePositions[i * 3 + 1] - 1.2 + rise);
+          pos.setZ(i, emberBasePositions[i * 3 + 2] + Math.cos(t * 1.5 + ph) * 0.35);
+        }
+        pos.needsUpdate = true;
+      }
+
+      if (camLerpTarget) {
+        camera.position.lerp(camLerpTarget.pos, 0.08);
+        controls.target.lerp(camLerpTarget.target, 0.08);
+        if (camera.position.distanceTo(camLerpTarget.pos) < 0.02) {
+          camLerpTarget = null;
+        }
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    window.onload = init;
+  </script>
+</body>
+</html>
