@@ -8,6 +8,7 @@ import {
   SphereGeometry,
   Vector3,
 } from 'three';
+import { COMBAT_TIMINGS, GAME_CHARACTERS } from '../config/gameConfig';
 import type { CharacterRig } from '../characters/CharacterRig';
 
 export interface FighterStats {
@@ -107,10 +108,10 @@ export class CombatSystem {
 
   private makeStats(): FighterStats {
     return {
-      hp: 100,
-      maxHp: 100,
-      stamina: 100,
-      maxStamina: 100,
+      hp: GAME_CHARACTERS.p1.maxHp,
+      maxHp: GAME_CHARACTERS.p1.maxHp,
+      stamina: GAME_CHARACTERS.p1.maxStamina,
+      maxStamina: GAME_CHARACTERS.p1.maxStamina,
       guarding: false,
       perfectGuardTimer: 0,
       dodgeIFrameTimer: 0,
@@ -147,10 +148,10 @@ export class CombatSystem {
   /** Trigger Earthshatter for P1 (wind-up 0.85s, recovery 0.65s, cooldown 5.0s). */
   triggerEarthshatter(rig: CharacterRig, groundY: number): boolean {
     if (this.p1.earthshatterCd > 0 || this.p1.guarding) return false;
-    this.p1.earthshatterCd = 5.0;
+    this.p1.earthshatterCd = COMBAT_TIMINGS.earthshatterCooldown;
     rig.triggerMove('heavy');
 
-    const radius = 3.8;
+    const radius = COMBAT_TIMINGS.earthshatterRadius;
     const fx = rig.root.position.x + Math.sin(rig.locomotion.facingAngle) * 1.15;
     const fz = rig.root.position.z + Math.cos(rig.locomotion.facingAngle) * 1.15;
     const mat = new MeshBasicMaterial({
@@ -175,7 +176,7 @@ export class CombatSystem {
       y: groundY,
       radius,
       elapsed: 0,
-      windup: 0.85,
+      windup: COMBAT_TIMINGS.earthshatterWindup,
       triggered: false,
     });
     this.setBanner(this.p1, 'EARTHSHATTER');
@@ -186,7 +187,7 @@ export class CombatSystem {
   setGuard(active: boolean): void {
     if (active && !this.p1.guarding && this.p1.stamina > 8) {
       this.p1.guarding = true;
-      this.p1.perfectGuardTimer = 0.15;
+      this.p1.perfectGuardTimer = COMBAT_TIMINGS.perfectGuardWindow;
     } else if (!active) {
       this.p1.guarding = false;
     }
@@ -195,7 +196,7 @@ export class CombatSystem {
   /** Trigger Crimson Bolt for P2 (wind-up 0.55s, recovery 0.30s, cooldown 1.8s). */
   triggerCrimsonBolt(p2: CharacterRig, p1: CharacterRig): boolean {
     if (this.p2.boltCd > 0) return false;
-    this.p2.boltCd = 1.8;
+    this.p2.boltCd = COMBAT_TIMINGS.crimsonBoltCooldown;
     p2.triggerMove('cast_bolt');
     // Aim toward P1
     const dx = p1.root.position.x - p2.root.position.x;
@@ -226,7 +227,7 @@ export class CombatSystem {
       vx: dirX * 8.6,
       vz: dirZ * 8.6,
       life: 2.6,
-      damage: 14,
+      damage: COMBAT_TIMINGS.crimsonBoltDamage,
       deflected: false,
     });
     this.setBanner(this.p2, 'CRIMSON BOLT');
@@ -236,10 +237,10 @@ export class CombatSystem {
   /** Trigger Telekinetic Pulse for P2 (wind-up 0.75s, recovery 0.45s, cooldown 4.0s). */
   triggerPulse(p2: CharacterRig, groundY: number): boolean {
     if (this.p2.pulseCd > 0) return false;
-    this.p2.pulseCd = 4.0;
+    this.p2.pulseCd = COMBAT_TIMINGS.pulseCooldown;
     p2.triggerMove('pulse');
 
-    const radius = 4.2;
+    const radius = COMBAT_TIMINGS.pulseRadius;
     const mat = new MeshBasicMaterial({
       color: '#cc143c',
       transparent: true,
@@ -262,7 +263,7 @@ export class CombatSystem {
       y: groundY,
       radius,
       elapsed: 0,
-      windup: 0.75,
+      windup: COMBAT_TIMINGS.pulseWindup,
       triggered: false,
     });
     this.setBanner(this.p2, 'CRIMSON PULSE');
@@ -272,9 +273,10 @@ export class CombatSystem {
   /** Notify combat system when a player starts a roll/slide for the 0.20s dodge window. */
   notifyDodge(id: 'p1' | 'p2'): boolean {
     const s = id === 'p1' ? this.p1 : this.p2;
-    if (s.stamina < 18) return false;
-    s.stamina = Math.max(0, s.stamina - 18);
-    s.dodgeIFrameTimer = 0.22;
+    const cost = GAME_CHARACTERS[id].dodgeStaminaCost;
+    if (s.stamina < cost) return false;
+    s.stamina = Math.max(0, s.stamina - cost);
+    s.dodgeIFrameTimer = COMBAT_TIMINGS.dodgeIFrameWindow;
     return true;
   }
 
@@ -347,10 +349,10 @@ export class CombatSystem {
         if (s.statusTimer <= 0) s.statusText = '';
       }
       if (s.guarding) {
-        s.stamina = Math.max(0, s.stamina - 14 * dt);
+        s.stamina = Math.max(0, s.stamina - GAME_CHARACTERS.p1.guardDrainPerSec * dt);
         if (s.stamina <= 0) s.guarding = false;
       } else {
-        s.stamina = Math.min(s.maxStamina, s.stamina + 20 * dt);
+        s.stamina = Math.min(s.maxStamina, s.stamina + GAME_CHARACTERS.p1.staminaRegenPerSec * dt);
       }
     }
 
@@ -368,7 +370,7 @@ export class CombatSystem {
           this.onImpact?.({ kind: 'earthshatter', x: t.x, y: t.y + 0.1, z: t.z });
           const dist = Math.hypot(p2Rig.root.position.x - t.x, p2Rig.root.position.z - t.z);
           if (dist <= t.radius) {
-            this.applyDamage(this.p2, 22, '-22 SHATTER');
+            this.applyDamage(this.p2, COMBAT_TIMINGS.earthshatterDamage, `-${COMBAT_TIMINGS.earthshatterDamage} SHATTER`);
           }
         } else {
           this.spawnShockwave(t.x, t.y, t.z, '#ff2b55', t.radius * 1.12);
@@ -377,8 +379,8 @@ export class CombatSystem {
           const dz = p1Rig.root.position.z - t.z;
           const dist = Math.hypot(dx, dz);
           if (dist <= t.radius) {
-            const dmg = this.p1.guarding ? 8 : 16;
-            this.applyDamage(this.p1, dmg, this.p1.guarding ? 'BLOCKED -8' : '-16 PULSE');
+            const dmg = this.p1.guarding ? COMBAT_TIMINGS.pulseGuardedDamage : COMBAT_TIMINGS.pulseDamage;
+            this.applyDamage(this.p1, dmg, this.p1.guarding ? `BLOCKED -${dmg}` : `-${dmg} PULSE`);
             // Push P1 back even if blocking!
             const nx = dist > 0.01 ? dx / dist : 1;
             const nz = dist > 0.01 ? dz / dist : 0;

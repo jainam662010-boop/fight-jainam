@@ -4,6 +4,8 @@
  * authoritative multiplayer simulation.
  */
 
+import { GAME_CHARACTERS } from '../config/gameConfig';
+
 export type LocomotionState = 'idle' | 'walk' | 'run' | 'turn' | 'stop' | 'return-to-idle';
 
 export interface LocomotionProfile {
@@ -23,13 +25,12 @@ export interface LocomotionProfile {
 export const LOCOMOTION_PROFILES: Readonly<Record<'p1' | 'p2', LocomotionProfile>> = {
   p1: {
     id: 'guardian',
-    label: 'Guardian (Frost Knight)',
-    // Measured directly from planted-foot travel in player_1_mocap_v5.glb at 2.35m height
-    walkSpeed: 1.25,
-    runSpeed: 3.80,
-    acceleration: 11.5,
-    deceleration: 14.0,
-    turnRateRad: 7.5,
+    label: `${GAME_CHARACTERS.p1.name} (${GAME_CHARACTERS.p1.title})`,
+    walkSpeed: GAME_CHARACTERS.p1.walkSpeed,
+    runSpeed: GAME_CHARACTERS.p1.runSpeed,
+    acceleration: GAME_CHARACTERS.p1.acceleration,
+    deceleration: GAME_CHARACTERS.p1.deceleration,
+    turnRateRad: GAME_CHARACTERS.p1.turnRateRad,
     cadenceHz: 1.45,
     strideLength: 1.67,
     bobAmplitude: 0.045,
@@ -37,12 +38,12 @@ export const LOCOMOTION_PROFILES: Readonly<Record<'p1' | 'p2', LocomotionProfile
   },
   p2: {
     id: 'ranger',
-    label: 'Sorceress (Crimson Warrior)',
-    walkSpeed: 2.65,
-    runSpeed: 5.90,
-    acceleration: 20.0,
-    deceleration: 18.0,
-    turnRateRad: 15.0,
+    label: `${GAME_CHARACTERS.p2.name} (${GAME_CHARACTERS.p2.title})`,
+    walkSpeed: GAME_CHARACTERS.p2.walkSpeed,
+    runSpeed: GAME_CHARACTERS.p2.runSpeed,
+    acceleration: GAME_CHARACTERS.p2.acceleration,
+    deceleration: GAME_CHARACTERS.p2.deceleration,
+    turnRateRad: GAME_CHARACTERS.p2.turnRateRad,
     cadenceHz: 2.15,
     strideLength: 1.76,
     bobAmplitude: 0.055,

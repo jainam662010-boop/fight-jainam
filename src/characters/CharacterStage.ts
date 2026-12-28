@@ -1,6 +1,7 @@
 import { Group } from 'three';
 import { isInsideArena, type ArenaDefinition } from '../arena/config';
 import { CombatSystem, type FighterStats } from '../combat/CombatSystem';
+import { GAME_CHARACTERS } from '../config/gameConfig';
 import { CHARACTER_SPECS, CharacterRig, type CharacterAudit, type CharacterId } from './CharacterRig';
 import type { LocomotionSnapshot, LocomotionState } from './LocomotionController';
 
@@ -38,36 +39,40 @@ export class CharacterStage {
     this.keys.add(e.code);
     if (e.repeat) return;
 
-    // Player 1 — Frost Knight (WASD + Shift + F Earthshatter / Hold G Guard / C Slide / Space Roll)
-    if (e.code === 'KeyF') {
+    const k1 = GAME_CHARACTERS.p1.keys;
+    const k2 = GAME_CHARACTERS.p2.keys;
+    const match = (codes: readonly string[]) => codes.includes(e.code);
+
+    // Player 1 — read from gameConfig.ts (single source of truth!)
+    if (match(k1.light)) {
       this.combat.triggerEarthshatter(this.p1, this.arena.ice.topY);
-    } else if (e.code === 'KeyG') {
+    } else if (match(k1.guard)) {
       this.combat.setGuard(true);
       this.p1.triggerMove('block');
     } else if (e.code === 'KeyT') this.p1.triggerMove('spin');
-    else if (e.code === 'KeyQ') this.p1.triggerMove('power');
-    else if (e.code === 'Space') {
+    else if (match(k1.power)) this.p1.triggerMove('power');
+    else if (match(k1.roll)) {
       if (this.combat.notifyDodge('p1')) this.p1.triggerMove('dodge');
-    } else if (e.code === 'KeyC') {
+    } else if (match(k1.slide)) {
       if (this.combat.notifyDodge('p1')) this.p1.triggerMove('slide');
     }
 
-    // Player 2 — Sorceress (Arrows + Shift + J Crimson Bolt / K Telekinetic Pulse / L Slide / Enter Roll)
-    if (e.code === 'KeyJ' || e.code === 'Numpad1') {
+    // Player 2 — read from gameConfig.ts (single source of truth!)
+    if (match(k2.light)) {
       this.combat.triggerCrimsonBolt(this.p2, this.p1);
-    } else if (e.code === 'KeyK' || e.code === 'Numpad2') {
+    } else if (match(k2.heavy)) {
       this.combat.triggerPulse(this.p2, this.arena.ice.topY);
     } else if (e.code === 'KeyU' || e.code === 'Numpad3') this.p2.triggerMove('spin');
-    else if (e.code === 'KeyE') this.p2.triggerMove('power');
-    else if (e.code === 'Enter' || e.code === 'Numpad0') {
+    else if (match(k2.power)) this.p2.triggerMove('power');
+    else if (match(k2.roll)) {
       if (this.combat.notifyDodge('p2')) this.p2.triggerMove('dodge');
-    } else if (e.code === 'KeyL') {
+    } else if (match(k2.slide)) {
       if (this.combat.notifyDodge('p2')) this.p2.triggerMove('slide');
     }
   };
   private readonly onKeyUp = (e: KeyboardEvent): void => {
     this.keys.delete(e.code);
-    if (e.code === 'KeyG') this.combat.setGuard(false);
+    if (GAME_CHARACTERS.p1.keys.guard.includes(e.code)) this.combat.setGuard(false);
   };
 
   private readonly onBlur = (): void => {
@@ -154,20 +159,24 @@ export class CharacterStage {
   }
 
   update(time: number, delta: number): CharacterStageSnapshot {
-    // Separate 2-Player movement inputs (P1: WASD, P2: Arrow Keys)
+    const anyDown = (codes: readonly string[]) => codes.some((c) => this.keys.has(c));
+    const k1 = GAME_CHARACTERS.p1.keys;
+    const k2 = GAME_CHARACTERS.p2.keys;
+
+    // Separate 2-Player movement inputs read from gameConfig.ts
     let p1x = this.touchMoveX;
     let p1z = this.touchMoveZ;
-    if (this.keys.has('KeyA')) p1x -= 1;
-    if (this.keys.has('KeyD')) p1x += 1;
-    if (this.keys.has('KeyW')) p1z -= 1;
-    if (this.keys.has('KeyS')) p1z += 1;
+    if (anyDown(k1.left)) p1x -= 1;
+    if (anyDown(k1.right)) p1x += 1;
+    if (anyDown(k1.up)) p1z -= 1;
+    if (anyDown(k1.down)) p1z += 1;
 
     let p2x = 0;
     let p2z = 0;
-    if (this.keys.has('ArrowLeft')) p2x -= 1;
-    if (this.keys.has('ArrowRight')) p2x += 1;
-    if (this.keys.has('ArrowUp')) p2z -= 1;
-    if (this.keys.has('ArrowDown')) p2z += 1;
+    if (anyDown(k2.left)) p2x -= 1;
+    if (anyDown(k2.right)) p2x += 1;
+    if (anyDown(k2.up)) p2z -= 1;
+    if (anyDown(k2.down)) p2z += 1;
 
     const cos = Math.cos(this.cameraYaw);
     const sin = Math.sin(this.cameraYaw);
@@ -175,9 +184,8 @@ export class CharacterStage {
     const r1z = -p1x * sin + p1z * cos;
     const r2x = p2x * cos + p2z * sin;
     const r2z = -p2x * sin + p2z * cos;
-    // Separate sprint keys so P1 holding ShiftLeft doesn't force P2 to sprint!
-    const p1Run = this.keys.has('ShiftLeft');
-    const p2Run = this.keys.has('ShiftRight');
+    const p1Run = anyDown(k1.run);
+    const p2Run = anyDown(k2.run);
 
     const clamp = (x: number, z: number) => {
       if (isInsideArena(x, z, this.arena.bounds)) return { x, z };

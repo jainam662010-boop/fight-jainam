@@ -26,6 +26,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { resolveAssetUrl } from '../assets/assetPaths';
+import { COMBAT_TIMINGS, GAME_CHARACTERS } from '../config/gameConfig';
 import { AnimationPlayer } from './AnimationPlayer';
 import { ArticulatedWarrior, type WarriorAnimState } from './ArticulatedWarrior';
 import {
@@ -80,7 +81,7 @@ export interface CharacterSpec {
 export const CHARACTER_SPECS: Readonly<Record<CharacterId, CharacterSpec>> = {
   p1: {
     id: 'p1',
-    label: 'Paladin (player_1)',
+    label: `${GAME_CHARACTERS.p1.name} (player_1)`,
     modelPath: 'assets/mixamo/p1_run.fbx',
     fbxClips: {
       // Combat guard idle eliminates any T-pose while standing still!
@@ -92,14 +93,14 @@ export const CHARACTER_SPECS: Readonly<Record<CharacterId, CharacterSpec>> = {
       hit: 'assets/mixamo/p1_impact.fbx',
       death: 'assets/mixamo/p1_death.fbx',
     },
-    accentColor: '#6be0ff',
+    accentColor: GAME_CHARACTERS.p1.accentColor,
     baseColor: '#253547',
-    targetHeight: 2.35,
+    targetHeight: GAME_CHARACTERS.p1.targetHeight,
     applyObsidianPlate: false,
   },
   p2: {
     id: 'p2',
-    label: 'Mutant Brute (player_2)',
+    label: `${GAME_CHARACTERS.p2.name} (player_2)`,
     modelPath: 'assets/mixamo/p2_idle.fbx',
     fbxClips: {
       idle: 'assets/mixamo/p2_idle.fbx',
@@ -109,9 +110,9 @@ export const CHARACTER_SPECS: Readonly<Record<CharacterId, CharacterSpec>> = {
       pulse: 'assets/mixamo/p2_slam.fbx',
       roar: 'assets/mixamo/p2_roar.fbx',
     },
-    accentColor: '#ffaa44',
+    accentColor: GAME_CHARACTERS.p2.accentColor,
     baseColor: '#3a2b24',
-    targetHeight: 2.55,
+    targetHeight: GAME_CHARACTERS.p2.targetHeight,
     applyObsidianPlate: false,
   },
 };
@@ -521,7 +522,7 @@ export class CharacterRig {
     // Input-buffer repeated Roll/Slide presses within 150ms instead of dropping them!
     if ((move === 'dodge' || move === 'slide') && this.actionState === 'dodge') {
       this.bufferedMove = move;
-      this.bufferTimer = 0.15;
+      this.bufferTimer = COMBAT_TIMINGS.inputBufferWindow;
       return;
     }
     if (move === 'spin') {
