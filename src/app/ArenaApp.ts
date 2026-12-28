@@ -393,6 +393,11 @@ export class ArenaApp {
     this.pointerDownX = e.clientX;
     this.pointerDownY = e.clientY;
     this.pointerDownBtn = e.button;
+    // Right-click hold raises Guard (Dark Souls / For Honor feel!).
+    if (e.button === 2) {
+      this.sound.unlock();
+      this.input.setTouchGuard(true);
+    }
   };
   private readonly onPointerMove = (e: PointerEvent): void => {
     if (!this.isDragging) return;
@@ -408,10 +413,12 @@ export class ArenaApp {
     }
   };
   private readonly onPointerUp = (e: PointerEvent): void => {
+    if (e.button === 2) {
+      this.input.setTouchGuard(false);
+    }
     if (this.isDragging && Math.hypot(e.clientX - this.pointerDownX, e.clientY - this.pointerDownY) < 6) {
       this.sound.unlock();
       if (this.pointerDownBtn === 0) this.input.queueAction('p1', 'light');
-      else if (this.pointerDownBtn === 2) this.input.queueAction('p1', 'light');
     }
     this.isDragging = false;
     this.pointerDownBtn = -1;

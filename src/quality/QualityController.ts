@@ -28,11 +28,9 @@ export interface StorageLike {
 export function chooseInitialQuality(hints: DeviceHints): QualityLevel {
   if (hints.saveData) return 'low';
 
-  if (hints.coarsePointer) {
-    const fewCores = (hints.hardwareConcurrency ?? 8) <= 4;
-    const lowMemory = (hints.deviceMemory ?? 8) <= 4;
-    return fewCores || lowMemory ? 'low' : 'medium';
-  }
+  // Start touch/mobile devices on Low (1x DPR, no shadow-map overhead) for smooth FPS;
+  // players can still bump up to Medium/High anytime in the Pause menu.
+  if (hints.coarsePointer) return 'low';
 
   const manyCores = (hints.hardwareConcurrency ?? 4) >= 8;
   const enoughMemory = (hints.deviceMemory ?? 8) >= 8;

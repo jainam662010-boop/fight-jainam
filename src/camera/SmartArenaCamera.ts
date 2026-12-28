@@ -107,10 +107,13 @@ export class SmartArenaCamera {
         camera.position.lerp(this.desiredPos, k);
       }
 
-      camera.aspect = safeAspect;
-      camera.fov = safeAspect < 1 ? 58 : 52;
+      const targetFov = safeAspect < 1 ? 58 : 52;
+      if (Math.abs(camera.aspect - safeAspect) > 0.001 || camera.fov !== targetFov) {
+        camera.aspect = safeAspect;
+        camera.fov = targetFov;
+        camera.updateProjectionMatrix();
+      }
       camera.lookAt(this.target);
-      camera.updateProjectionMatrix();
       return;
     }
 
@@ -148,9 +151,12 @@ export class SmartArenaCamera {
       this.target.lerp(this.desiredTarget, k);
       camera.position.lerp(this.desiredPos, k);
     }
-    camera.aspect = safeAspect;
-    camera.fov = safeAspect < 1 ? 50 : mapId === 'war-arena' ? 44 : 42;
+    const targetFov = safeAspect < 1 ? 50 : mapId === 'war-arena' ? 44 : 42;
+    if (Math.abs(camera.aspect - safeAspect) > 0.001 || camera.fov !== targetFov) {
+      camera.aspect = safeAspect;
+      camera.fov = targetFov;
+      camera.updateProjectionMatrix();
+    }
     camera.lookAt(this.target);
-    camera.updateProjectionMatrix();
   }
 }
