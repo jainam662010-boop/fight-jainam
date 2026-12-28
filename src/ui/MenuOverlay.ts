@@ -82,7 +82,12 @@ export class MenuOverlay {
 
   setRoomStatus(text: string): void {
     this.roomStatus = text;
-    if (this.screen === 'room') this.render();
+    const statusEl = this.backdrop.querySelector<HTMLElement>('[data-room-status]');
+    if (statusEl) {
+      statusEl.textContent = text;
+    } else if (this.screen === 'room') {
+      this.render();
+    }
   }
 
   get current(): MenuScreen {

@@ -26,6 +26,23 @@ const PEER_CONFIG = {
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:global.stun.twilio.com:3478' },
+      {
+        urls: 'turn:openrelay.metered.ca:80',
+        username: 'openrelayproject',
+        credential: 'openrelayproject',
+      },
+      {
+        urls: 'turn:openrelay.metered.ca:443',
+        username: 'openrelayproject',
+        credential: 'openrelayproject',
+      },
+      {
+        urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+        username: 'openrelayproject',
+        credential: 'openrelayproject',
+      },
     ],
   },
 };
@@ -78,7 +95,16 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     document.addEventListener('visibilitychange', this.onVisibility);
 
     peer.on('open', () => {
-      this.emitStatus('hosting', `Room ${code.toUpperCase()} ready — waiting for opponent.`);
+      this.emitStatus('hosting', `Room ${code.toUpperCase()} LIVE — keep this tab open & share code.`);
+    });
+
+    peer.on('disconnected', () => {
+      this.emitStatus('hosting', 'Signaling dropped — reconnecting…');
+      try {
+        peer.reconnect();
+      } catch {
+        // ignore
+      }
     });
 
     peer.on('connection', (incoming) => {
@@ -116,12 +142,13 @@ export class PeerJsAdapter implements GameNetworkAdapter {
 
     this.connectTimer = window.setTimeout(() => {
       if (!this.conn?.open) {
-        this.emitStatus('not-found', `Could not reach room ${clean}. Check the code or network.`);
+        this.emitStatus('not-found', `Timed out reaching ${clean}. Make sure host tab is open & code matches.`);
         this.dispose();
       }
-    }, 10000);
+    }, 25000);
 
     peer.on('open', () => {
+      this.emitStatus('connecting', `Dialing room ${clean}… (Keep both tabs open)`);
       const conn = peer.connect(targetId, { reliable: true });
       this.conn = conn;
       this.wireConnection(conn);
@@ -142,6 +169,18 @@ export class PeerJsAdapter implements GameNetworkAdapter {
       this.clearTimer();
       this.emitStatus('connected', 'Connected! Match starting.');
     });
+
+    // Surface WebRTC ICE state changes so network/NAT issues are visible immediately.
+    const pc = (conn as unknown as { peerConnection?: RTCPeerConnection }).peerConnection;
+    if (pc) {
+      pc.addEventListener('iceconnectionstatechange', () => {
+        if (pc.iceConnectionState === 'checking') {
+          this.emitStatus('connecting', 'Negotiating direct connection…');
+        } else if (pc.iceConnectionState === 'failed') {
+          this.emitStatus('error', 'Network blocked P2P (NAT/firewall). Try same Wi-Fi or hotspot.');
+        }
+      });
+    }
 
     conn.on('data', (raw) => {
       const msg = raw as NetMessage | null;
