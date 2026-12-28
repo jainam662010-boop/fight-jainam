@@ -17,6 +17,7 @@ performance-report/
 
 # Raw third-party packs & large local binary assets (never expose licensed raw files publicly)
 .verify/
+archive/
 dark-fantasy-knight-free-knight/
 *.fbx
 *.glb
