@@ -521,6 +521,31 @@ export class CharacterRig {
     }
   }
 
+  applyKnockback(vx: number, vz: number): void {
+    this.locomotion.vx += vx;
+    this.locomotion.vz += vz;
+  }
+
+  playHitReaction(): void {
+    if (this.player.playClipOnce('hit', 0.06)) {
+      this.actionState = 'light';
+      this.actionTimer = 0;
+      this.actionDuration = Math.min(0.45, this.player.getClipDuration('hit') || 0.4);
+    }
+  }
+
+  playDeath(): void {
+    if (this.player.playClipOnce('death', 0.12)) {
+      this.actionState = 'heavy';
+      this.actionTimer = 0;
+      this.actionDuration = 99;
+    }
+  }
+
+  playVictory(): void {
+    this.player.playClipOnce('roar', 0.16);
+  }
+
   /** Allow roll/slide to cancel an attack once past its hit moment (recovery phase). */
   canDodgeCancel(): boolean {
     if (!this.actionState) return true;

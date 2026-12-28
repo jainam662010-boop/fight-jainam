@@ -20,6 +20,7 @@ import { Hud } from '../ui/Hud';
 import { TouchControls } from '../ui/TouchControls';
 import { ArenaWorld } from '../world/ArenaWorld';
 import { WarArenaWorld } from '../world/WarArenaWorld';
+import { SoundManager } from '../audio/SoundManager';
 import { createDebugState, type ArenaDebugState } from './debug';
 
 export interface ArenaElements {
@@ -71,7 +72,11 @@ export class ArenaApp {
   private readonly combatHud: CombatHud;
   private readonly hitStop = new HitStop();
   private readonly cameraFeel = new CameraFeel();
+  private readonly sound = new SoundManager();
   private readonly bursts: Bursts;
+  private koBanner: HTMLDivElement | null = null;
+  private koWinner: 'p1' | 'p2' | null = null;
+  private koElapsed = 0;
   private readonly dev: DevDashboard;
   private readonly stats = new FrameStatsTracker();
   private readonly loop: FrameLoop;
@@ -179,31 +184,45 @@ export class ArenaApp {
 
     this.bursts = new Bursts(this.frostWorld.scene);
     this.stageChars.combat.onImpact = (ev) => {
+      this.sound.unlock();
       if (ev.kind === 'earthshatter') {
+        this.sound.play('earthshatter', 0.9);
         this.hitStop.hit(0.10);
         this.cameraFeel.shake(0.72);
         this.cameraFeel.punch(4.5);
         this.bursts.spawn(this.stageChars.p1.root.position.clone().set(ev.x, ev.y, ev.z), 0xe88a28, 48, 5.2, 0.12, 0.72);
       } else if (ev.kind === 'parry') {
+        this.sound.play('parry', 0.85);
         this.hitStop.hit(0.11);
         this.cameraFeel.shake(0.42);
         this.cameraFeel.punch(2.5);
         this.bursts.spawn(this.stageChars.p1.root.position.clone().set(ev.x, ev.y, ev.z), 0x8beeff, 26, 4.0, 0.08, 0.40);
       } else if (ev.kind === 'pulse') {
+        this.sound.play('pulse', 0.85);
         this.hitStop.hit(0.07);
         this.cameraFeel.shake(0.55);
         this.cameraFeel.punch(3.0);
         this.bursts.spawn(this.stageChars.p2.root.position.clone().set(ev.x, ev.y, ev.z), 0xd6183a, 38, 4.8, 0.10, 0.58);
       } else {
+        this.sound.play('bolt_hit', 0.75);
         this.hitStop.hit(0.05);
         this.cameraFeel.shake(0.24);
         this.bursts.spawn(this.stageChars.p1.root.position.clone().set(ev.x, ev.y, ev.z), 0xff2b4a, 18, 3.2, 0.08, 0.35);
       }
     };
-    this.combatHud = new CombatHud(elements.hudRoot, () => {
-      this.stageChars.combat.reset();
-      this.stageChars.resetPositions();
-    });
+    this.stageChars.combat.onKO = (winner, loser) => {
+      this.sound.unlock();
+      this.sound.play('ko', 0.95);
+      this.koWinner = winner;
+      this.koElapsed = 0;
+      this.hitStop.hit(0.18);
+      this.cameraFeel.shake(0.92);
+      this.cameraFeel.punch(5.5);
+      const loserPos = (loser === 'p1' ? this.stageChars.p1 : this.stageChars.p2).root.position;
+      this.bursts.spawn(loserPos.clone().set(loserPos.x, loserPos.y + 1.0, loserPos.z), 0xffcc66, 64, 6.2, 0.13, 0.9);
+      this.showKoBanner(winner);
+    };
+    this.combatHud = new CombatHud(elements.hudRoot, () => this.resetMatch());
     this.dev = new DevDashboard(elements.hudRoot, {
       onChange: (settings) => this.applyDevSettings(settings),
       onPlayPause: (playing) => this.stageChars.getActive().player.setPlaying(playing),
@@ -234,6 +253,47 @@ export class ArenaApp {
     window.addEventListener('pointerup', this.onPointerUp);
     elements.stage.addEventListener('wheel', this.onWheel, { passive: true });
     elements.stage.addEventListener('contextmenu', this.onContextMenu);
+  }
+
+  private resetMatch(): void {
+    this.koWinner = null;
+    this.koElapsed = 0;
+    this.koBanner?.remove();
+    this.koBanner = null;
+    this.stageChars.combat.reset();
+    this.stageChars.resetPositions();
+    this.smartCamera.reset();
+  }
+
+  private showKoBanner(winner: 'p1' | 'p2'): void {
+    this.koBanner?.remove();
+    const div = document.createElement('div');
+    div.dataset.koBanner = winner;
+    div.style.cssText = [
+      'position:fixed',
+      'left:50%',
+      'top:42%',
+      'transform:translate(-50%,-50%)',
+      'z-index:40',
+      'text-align:center',
+      'padding:20px 36px',
+      'border-radius:16px',
+      'background:rgba(8,14,24,0.82)',
+      'border:1.5px solid rgba(255,205,110,0.6)',
+      'backdrop-filter:blur(10px)',
+      'font-family:system-ui,-apple-system,sans-serif',
+      'color:#fff5e0',
+      'box-shadow:0 20px 50px rgba(0,0,0,0.55)',
+    ].join(';');
+    const title = winner === 'p1' ? 'PALADIN WINS' : 'BRUTE WINS';
+    div.innerHTML = `
+      <div style="font-size:13px;letter-spacing:.26em;color:#ffd06b;font-weight:800;margin-bottom:6px">K.O.</div>
+      <div style="font-size:32px;font-weight:900;letter-spacing:.08em;margin-bottom:16px">${title}</div>
+      <button type="button" data-ko-rematch style="pointer-events:auto;background:linear-gradient(135deg,#ffb347,#ff6a3d);color:#140c06;border:none;border-radius:10px;padding:10px 26px;font-size:13px;font-weight:900;letter-spacing:.12em;cursor:pointer">REMATCH</button>
+    `;
+    div.querySelector('[data-ko-rematch]')?.addEventListener('click', () => this.resetMatch());
+    this.elements.hudRoot.appendChild(div);
+    this.koBanner = div;
   }
 
   private readonly onContextMenu = (e: MouseEvent): void => {
@@ -460,7 +520,11 @@ export class ArenaApp {
   private onFrame(elapsed: number, delta: number, rawDelta: number): void {
     this.stats.add(rawDelta);
     this.telemetryAccumulator += Math.min(rawDelta, 0.5);
-    const simDt = this.hitStop.step(delta);
+    const baseSimDt = this.hitStop.step(delta);
+    // Final-blow slow motion during KO cinematic!
+    const slowScale = this.koWinner ? (this.koElapsed < 2.6 ? 0.28 : 0.72) : 1.0;
+    const simDt = baseSimDt * slowScale;
+    if (this.koWinner) this.koElapsed += rawDelta;
     this.cameraFeel.restore(this.camera.camera);
 
     this.sceneTime += simDt;
@@ -519,6 +583,19 @@ export class ArenaApp {
         this.smartCamera.reset();
         this.applyCameraPose();
       }
+    } else if (this.koWinner) {
+      // Final-blow close cinematic shot framing both fighters!
+      const p1 = this.stageChars.p1.root.position;
+      const p2 = this.stageChars.p2.root.position;
+      const mx = (p1.x + p2.x) * 0.5;
+      const mz = (p1.z + p2.z) * 0.5;
+      const angle = 0.35 + Math.min(this.koElapsed * 0.22, 0.8);
+      const dist = 7.4;
+      this.camera.camera.position.lerp(
+        p1.clone().set(mx + Math.sin(angle) * dist, 2.35, mz + Math.cos(angle) * dist),
+        1 - Math.exp(-3.8 * Math.min(rawDelta, 0.1)),
+      );
+      this.camera.camera.lookAt(mx, 1.15, mz);
     } else {
       // Dynamic smart camera keeps both fighters visible and avoids scenery clipping.
       const aspect = Math.max(1, this.viewportWidth || window.innerWidth) / Math.max(1, this.viewportHeight || window.innerHeight);

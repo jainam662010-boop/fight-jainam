@@ -88,7 +88,9 @@ export class CombatSystem {
   readonly group = new Group();
   readonly p1: FighterStats;
   readonly p2: FighterStats;
+  koWinner: 'p1' | 'p2' | null = null;
   onImpact: ((event: CombatImpactEvent) => void) | null = null;
+  onKO: ((winner: 'p1' | 'p2', loser: 'p1' | 'p2') => void) | null = null;
 
   private readonly telegraphs: Telegraph[] = [];
   private readonly waves: Shockwave[] = [];
@@ -128,6 +130,7 @@ export class CombatSystem {
   reset(): void {
     Object.assign(this.p1, this.makeStats());
     Object.assign(this.p2, this.makeStats());
+    this.koWinner = null;
     for (const t of this.telegraphs) this.group.remove(t.mesh);
     for (const w of this.waves) this.group.remove(w.mesh);
     for (const c of this.cracks) this.group.remove(c.group);
@@ -320,16 +323,30 @@ export class CombatSystem {
     this.cracks.push({ group: g, mat, elapsed: 0, duration: 2.2 });
   }
 
-  private applyDamage(target: FighterStats, amount: number, label: string): void {
+  private applyDamage(
+    target: FighterStats,
+    amount: number,
+    label: string,
+    targetRig?: CharacterRig,
+    attackerRig?: CharacterRig,
+    targetId?: 'p1' | 'p2',
+    attackerId?: 'p1' | 'p2',
+  ): void {
+    if (this.koWinner) return;
     if (target.dodgeIFrameTimer > 0) {
       this.setBanner(target, 'DODGED!');
       return;
     }
     target.hp = Math.max(0, target.hp - amount);
     target.hitFlashTimer = 0.22;
-    this.setBanner(target, label);
-    if (target.hp <= 0) {
-      this.setBanner(target, 'KO!');
+    this.setBanner(target, target.hp <= 0 ? 'K.O.!' : label);
+    if (target.hp <= 0 && targetId && attackerId) {
+      this.koWinner = attackerId;
+      targetRig?.playDeath();
+      attackerRig?.playVictory();
+      this.onKO?.(attackerId, targetId);
+    } else if (!target.guarding) {
+      targetRig?.playHitReaction();
     }
   }
 
@@ -368,9 +385,14 @@ export class CombatSystem {
           this.spawnBranchingCrack(t.x, t.y, t.z);
           this.spawnShockwave(t.x, t.y, t.z, '#ffaa44', t.radius * 1.15);
           this.onImpact?.({ kind: 'earthshatter', x: t.x, y: t.y + 0.1, z: t.z });
-          const dist = Math.hypot(p2Rig.root.position.x - t.x, p2Rig.root.position.z - t.z);
-          if (dist <= t.radius) {
-            this.applyDamage(this.p2, COMBAT_TIMINGS.earthshatterDamage, `-${COMBAT_TIMINGS.earthshatterDamage} SHATTER`);
+          const dx = p2Rig.root.position.x - t.x;
+          const dz = p2Rig.root.position.z - t.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist <= t.radius && !this.koWinner) {
+            const nx = dist > 0.01 ? dx / dist : 1;
+            const nz = dist > 0.01 ? dz / dist : 0;
+            p2Rig.applyKnockback(nx * 6.5, nz * 6.5);
+            this.applyDamage(this.p2, COMBAT_TIMINGS.earthshatterDamage, `-${COMBAT_TIMINGS.earthshatterDamage} SHATTER`, p2Rig, p1Rig, 'p2', 'p1');
           }
         } else {
           this.spawnShockwave(t.x, t.y, t.z, '#ff2b55', t.radius * 1.12);
@@ -378,14 +400,12 @@ export class CombatSystem {
           const dx = p1Rig.root.position.x - t.x;
           const dz = p1Rig.root.position.z - t.z;
           const dist = Math.hypot(dx, dz);
-          if (dist <= t.radius) {
+          if (dist <= t.radius && !this.koWinner) {
             const dmg = this.p1.guarding ? COMBAT_TIMINGS.pulseGuardedDamage : COMBAT_TIMINGS.pulseDamage;
-            this.applyDamage(this.p1, dmg, this.p1.guarding ? `BLOCKED -${dmg}` : `-${dmg} PULSE`);
-            // Push P1 back even if blocking!
             const nx = dist > 0.01 ? dx / dist : 1;
             const nz = dist > 0.01 ? dz / dist : 0;
-            p1Rig.locomotion.x += nx * 2.2;
-            p1Rig.locomotion.z += nz * 2.2;
+            p1Rig.applyKnockback(nx * 8.0, nz * 8.0);
+            this.applyDamage(this.p1, dmg, this.p1.guarding ? `BLOCKED -${dmg}` : `-${dmg} PULSE`, p1Rig, p2Rig, 'p1', 'p2');
           }
         }
         this.group.remove(t.mesh);
@@ -466,12 +486,15 @@ export class CombatSystem {
               remove = true;
             }
           } else {
-            this.applyDamage(targetStats, pr.damage, `-${pr.damage} BOLT`);
+            this.applyDamage(targetStats, pr.damage, `-${pr.damage} BOLT`, targetRig, p2Rig, 'p1', 'p2');
             this.onImpact?.({ kind: 'bolt', x: pr.x, y: pr.y, z: pr.z });
             remove = true;
           }
         } else {
-          this.applyDamage(targetStats, pr.damage, pr.deflected ? '-14 DEFLECT HIT' : `-${pr.damage} BOLT`);
+          const targetId = pr.owner === 'p1' ? 'p2' : 'p1';
+          const attackerId = pr.owner;
+          const atkRig = attackerId === 'p1' ? p1Rig : p2Rig;
+          this.applyDamage(targetStats, pr.damage, pr.deflected ? '-14 DEFLECT HIT' : `-${pr.damage} BOLT`, targetRig, atkRig, targetId, attackerId);
           this.onImpact?.({ kind: 'bolt', x: pr.x, y: pr.y, z: pr.z });
           remove = true;
         }
