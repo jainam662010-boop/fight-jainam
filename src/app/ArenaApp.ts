@@ -86,6 +86,7 @@ export class ArenaApp {
   private koBanner: HTMLDivElement | null = null;
   private koWinner: 'p1' | 'p2' | null = null;
   private koElapsed = 0;
+  private localPlayer: 'p1' | 'p2' = 'p1';
   private readonly dev: DevDashboard;
   private readonly stats = new FrameStatsTracker();
   private readonly loop: FrameLoop;
@@ -195,11 +196,7 @@ export class ArenaApp {
       },
       onSelectMap: (mapId) => this.setMap(mapId),
       onSelectFighter: (fighter) => {
-        this.stageChars.setActiveCharacter(fighter);
-        this.smartCamera.setLocalSide(fighter);
-        this.combatHud.setLocalPlayer(fighter);
-        this.smartCamera.reset();
-        this.input.setCameraYaw(this.smartCamera.baseYaw);
+        this.setLocalPlayerSide(fighter);
         const rig = fighter === 'p1' ? this.stageChars.p1 : this.stageChars.p2;
         rig.playVictory();
         this.sound.play(fighter === 'p1' ? 'swing' : 'bolt_cast', 0.85);
@@ -222,15 +219,11 @@ export class ArenaApp {
       },
       onRematch: () => this.resetMatch(),
       onCreateRoom: (code) => {
-        this.smartCamera.setLocalSide('p1');
-        this.combatHud.setLocalPlayer('p1');
-        this.input.setCameraYaw(this.smartCamera.baseYaw);
+        this.setLocalPlayerSide('p1');
         this.network.host(code);
       },
       onJoinRoom: (code) => {
-        this.smartCamera.setLocalSide('p2');
-        this.combatHud.setLocalPlayer('p2');
-        this.input.setCameraYaw(this.smartCamera.baseYaw);
+        this.setLocalPlayerSide('p2');
         this.network.join(code);
       },
     });
@@ -350,6 +343,15 @@ export class ArenaApp {
     elements.stage.addEventListener('contextmenu', this.onContextMenu);
   }
 
+  private setLocalPlayerSide(side: 'p1' | 'p2'): void {
+    this.localPlayer = side;
+    this.stageChars.setActiveCharacter(side);
+    this.smartCamera.setLocalSide(side);
+    this.smartCamera.reset();
+    this.combatHud.setLocalPlayer(side);
+    this.input.setCameraYaw(this.smartCamera.baseYaw);
+  }
+
   private resetMatch(): void {
     this.koWinner = null;
     this.koElapsed = 0;
@@ -380,9 +382,11 @@ export class ArenaApp {
       'color:#fff5e0',
       'box-shadow:0 20px 50px rgba(0,0,0,0.55)',
     ].join(';');
-    const title = winner === 'p1' ? 'PALADIN WINS' : 'BRUTE WINS';
+    const youWon = winner === this.localPlayer;
+    const title = youWon ? 'YOU WON!' : 'OPPONENT WON';
+    const subColor = youWon ? '#ffd06b' : '#ff6b7a';
     div.innerHTML = `
-      <div style="font-size:13px;letter-spacing:.26em;color:#ffd06b;font-weight:800;margin-bottom:6px">K.O.</div>
+      <div style="font-size:13px;letter-spacing:.26em;color:${subColor};font-weight:800;margin-bottom:6px">${youWon ? 'VICTORY' : 'DEFEAT'}</div>
       <div style="font-size:32px;font-weight:900;letter-spacing:.08em;margin-bottom:16px">${title}</div>
       <div style="display:flex;gap:10px;justify-content:center">
         <button type="button" data-ko-rematch style="pointer-events:auto;background:linear-gradient(135deg,#ffb347,#ff6a3d);color:#140c06;border:none;border-radius:10px;padding:10px 22px;font-size:13px;font-weight:900;letter-spacing:.12em;cursor:pointer">REMATCH</button>
@@ -651,6 +655,9 @@ export class ArenaApp {
     // Drive authoritative simulation at a fixed 60 Hz strictly via PlayerInputCommands.
     if (!this.paused) {
       if (this.network.role === 'guest') {
+        if (this.localPlayer !== 'p2') {
+          this.setLocalPlayerSide('p2');
+        }
         // Guest sends local input (controls P2 on host) throttled to ~30 Hz (immediate on action press)
         // and smoothly reconciles snapshots.
         const localCmd = this.input.sample('p1');
