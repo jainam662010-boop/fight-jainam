@@ -106,6 +106,7 @@ export class CombatSystem {
   private readonly crackBarGeo = new PlaneGeometry(1.0, 0.14);
   private readonly flashLight = new PointLight('#ffaa55', 0, 14, 1.8);
   private quickSlashCd = 0;
+  private pendingSlash: { timer: number; groundY: number } | null = null;
 
   constructor() {
     this.group.name = 'combat_fx';
@@ -138,26 +139,14 @@ export class CombatSystem {
     this.waves.push({ mesh, mat, elapsed: 0, duration: 0.24, maxRadius: scale * 1.35 });
   }
 
-  /** Fast melee sword slash usable while Earthshatter is on cooldown (keeps combat snappy!). */
-  triggerQuickSlash(p1: CharacterRig, p2: CharacterRig, groundY: number): boolean {
+  /** Fast melee sword slash with wind-up -> exact contact-frame damage. */
+  triggerQuickSlash(p1: CharacterRig, _p2: CharacterRig, groundY: number): boolean {
     if (this.quickSlashCd > 0 || this.p1.guarding || this.koWinner) return false;
-    this.quickSlashCd = 0.65;
+    this.quickSlashCd = 0.68;
     p1.triggerMove('light');
-    this.spawnSlashArc(p1, groundY, '#ffe4a8', 1.15);
-
-    const dx = p2.root.position.x - p1.root.position.x;
-    const dz = p2.root.position.z - p1.root.position.z;
-    const dist = Math.hypot(dx, dz);
-    if (dist <= 3.7) {
-      const nx = dist > 0.01 ? dx / dist : Math.sin(p1.locomotion.facingAngle);
-      const nz = dist > 0.01 ? dz / dist : Math.cos(p1.locomotion.facingAngle);
-      p2.applyKnockback(nx * 4.4, nz * 4.4);
-      this.applyDamage(this.p2, 12, '-12 SLASH', p2, p1, 'p2', 'p1');
-      this.flareLight(p2.root.position.x, groundY + 0.9, p2.root.position.z, '#ffdd88', 14);
-      this.onImpact?.({ kind: 'slash', x: p2.root.position.x, y: groundY + 1.0, z: p2.root.position.z });
-    } else {
-      this.setBanner(this.p1, 'SLASH');
-    }
+    // Delay hit & arc VFX to match the fast strike contact frame of the shaped slash clip!
+    this.pendingSlash = { timer: 0.24, groundY };
+    this.setBanner(this.p1, 'SLASH');
     return true;
   }
 
@@ -185,6 +174,7 @@ export class CombatSystem {
     Object.assign(this.p2, this.makeStats());
     this.koWinner = null;
     this.quickSlashCd = 0;
+    this.pendingSlash = null;
     this.flashLight.intensity = 0;
     for (const t of this.telegraphs) this.group.remove(t.mesh);
     for (const w of this.waves) this.group.remove(w.mesh);
@@ -408,6 +398,27 @@ export class CombatSystem {
   update(delta: number, p1Rig: CharacterRig, p2Rig: CharacterRig): void {
     const dt = Math.min(delta, 0.1);
     this.quickSlashCd = Math.max(0, this.quickSlashCd - dt);
+    if (this.pendingSlash) {
+      this.pendingSlash.timer -= dt;
+      if (this.pendingSlash.timer <= 0) {
+        const { groundY } = this.pendingSlash;
+        this.pendingSlash = null;
+        if (!this.koWinner) {
+          this.spawnSlashArc(p1Rig, groundY, '#ffe4a8', 1.15);
+          const dx = p2Rig.root.position.x - p1Rig.root.position.x;
+          const dz = p2Rig.root.position.z - p1Rig.root.position.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist <= 3.7) {
+            const nx = dist > 0.01 ? dx / dist : Math.sin(p1Rig.locomotion.facingAngle);
+            const nz = dist > 0.01 ? dz / dist : Math.cos(p1Rig.locomotion.facingAngle);
+            p2Rig.applyKnockback(nx * 4.8, nz * 4.8);
+            this.applyDamage(this.p2, 12, '-12 SLASH', p2Rig, p1Rig, 'p2', 'p1');
+            this.flareLight(p2Rig.root.position.x, groundY + 0.9, p2Rig.root.position.z, '#ffdd88', 16);
+            this.onImpact?.({ kind: 'slash', x: p2Rig.root.position.x, y: groundY + 1.0, z: p2Rig.root.position.z });
+          }
+        }
+      }
+    }
     if (this.flashLight.intensity > 0.1) {
       this.flashLight.intensity *= Math.exp(-14 * dt);
     } else {

@@ -8,6 +8,38 @@ import {
 } from 'three';
 import type { LocomotionState } from './LocomotionController';
 
+export interface SwingProfile {
+  readonly windupEnd: number;
+  readonly strikeEnd: number;
+  readonly windupRate: number;
+  readonly strikeRate: number;
+  readonly recoverRate: number;
+}
+
+export const SLASH_SWING: SwingProfile = {
+  windupEnd: 0.34,
+  strikeEnd: 0.56,
+  windupRate: 0.68,
+  strikeRate: 2.05,
+  recoverRate: 0.78,
+};
+
+export const HEAVY_SLAM_SWING: SwingProfile = {
+  windupEnd: 0.42,
+  strikeEnd: 0.62,
+  windupRate: 0.6,
+  strikeRate: 1.9,
+  recoverRate: 0.72,
+};
+
+export const CAST_BOLT_SWING: SwingProfile = {
+  windupEnd: 0.4,
+  strikeEnd: 0.58,
+  windupRate: 0.72,
+  strikeRate: 1.85,
+  recoverRate: 0.82,
+};
+
 export interface PlaybackStatus {
   readonly hasAuthoredClips: boolean;
   readonly clipNames: readonly string[];
@@ -48,6 +80,7 @@ export class AnimationPlayer {
   private wRun = 0;
   private oneShotActive = false;
   private holdIdleStance = false;
+  private activeSwing: SwingProfile | null = null;
 
   setHoldIdleStance(hold: boolean): void {
     this.holdIdleStance = hold;
@@ -112,9 +145,11 @@ export class AnimationPlayer {
     if (!this.mixer || (!this.idleAct && !this.walkAct && !this.runAct)) return;
     if (this.oneShotActive) {
       if (this.activeAction && this.activeAction !== this.idleAct && this.activeAction !== this.walkAct && this.activeAction !== this.runAct) {
+        this.activeAction.setEffectiveTimeScale(1);
         this.activeAction.stop();
       }
       this.oneShotActive = false;
+      this.activeSwing = null;
     }
 
     let tIdle = 0;
@@ -238,7 +273,7 @@ export class AnimationPlayer {
     this.activeClipName = name;
   }
 
-  playClipOnce(name: string, fadeDuration: number = 0.10): boolean {
+  playClipOnce(name: string, fadeDuration: number = 0.10, swing: SwingProfile | null = null): boolean {
     const next = this.actions.get(name);
     if (!next) return false;
     // Fade down continuous locomotion weights so one-shot takes clean priority!
@@ -249,6 +284,7 @@ export class AnimationPlayer {
     if (this.walkAct) this.walkAct.setEffectiveWeight(0);
     if (this.runAct) this.runAct.setEffectiveWeight(0);
     this.oneShotActive = true;
+    this.activeSwing = swing;
 
     next.setLoop(LoopOnce, 1);
     next.clampWhenFinished = true;
@@ -290,6 +326,13 @@ export class AnimationPlayer {
 
   update(delta: number): void {
     if (!this.playing) return;
+    if (this.oneShotActive && this.activeSwing && this.activeAction) {
+      const dur = this.activeAction.getClip().duration || 1;
+      const t = Math.max(0, Math.min(1, this.activeAction.time / dur));
+      const s = this.activeSwing;
+      const scale = t < s.windupEnd ? s.windupRate : t < s.strikeEnd ? s.strikeRate : s.recoverRate;
+      this.activeAction.setEffectiveTimeScale(scale);
+    }
     const dt = delta * this.playbackSpeed * this.dynamicSpeed;
     if (this.mixer) {
       this.mixer.update(dt);

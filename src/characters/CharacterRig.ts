@@ -27,7 +27,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { resolveAssetUrl } from '../assets/assetPaths';
 import { COMBAT_TIMINGS, GAME_CHARACTERS } from '../config/gameConfig';
-import { AnimationPlayer } from './AnimationPlayer';
+import { AnimationPlayer, CAST_BOLT_SWING, HEAVY_SLAM_SWING, SLASH_SWING } from './AnimationPlayer';
 import {
   LOCOMOTION_PROFILES,
   LocomotionController,
@@ -604,9 +604,17 @@ export class CharacterRig {
     };
     const candidates = clipMap[move] ?? [];
     let playedClip = '';
+    const swingProfile =
+      move === 'heavy' || move === 'pulse'
+        ? HEAVY_SLAM_SWING
+        : move === 'cast_bolt'
+          ? CAST_BOLT_SWING
+          : move === 'light'
+            ? SLASH_SWING
+            : null;
     if (this.player.hasAuthoredClips) {
       for (const c of candidates) {
-        if (this.player.playClipOnce(c, 0.10)) {
+        if (this.player.playClipOnce(c, 0.10, swingProfile)) {
           playedClip = c;
           break;
         }
