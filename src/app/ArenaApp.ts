@@ -86,6 +86,7 @@ export class ArenaApp {
   private koBanner: HTMLDivElement | null = null;
   private koWinner: 'p1' | 'p2' | null = null;
   private koElapsed = 0;
+  private impactSlowTimer = 0;
   private localPlayer: 'p1' | 'p2' = 'p1';
   private readonly dev: DevDashboard;
   private readonly stats = new FrameStatsTracker();
@@ -260,28 +261,31 @@ export class ArenaApp {
       this.sound.unlock();
       if (ev.kind === 'earthshatter') {
         this.sound.play('earthshatter', 0.95);
-        this.hitStop.hit(0.11);
-        this.cameraFeel.shake(0.82);
-        this.cameraFeel.punch(5.0);
+        this.hitStop.hit(0.12);
+        this.impactSlowTimer = 0.22;
+        this.cameraFeel.shake(0.9);
+        this.cameraFeel.punch(6.0);
         const at = this.stageChars.p1.root.position.clone().set(ev.x, ev.y, ev.z);
-        this.bursts.spawn(at, 0xffaa33, 64, 6.2, 0.14, 0.78);
-        this.bursts.spawn(at, 0xd8ecff, 36, 4.2, 0.18, 0.95, 3.5);
+        this.bursts.spawn(at, 0xffaa33, 64, 6.8, 0.24, 0.85);
+        this.bursts.spawn(at, 0xd8ecff, 44, 4.8, 0.24, 1.0, 3.2);
       } else if (ev.kind === 'parry') {
         this.sound.play('parry', 0.9);
-        this.hitStop.hit(0.12);
-        this.cameraFeel.shake(0.45);
-        this.cameraFeel.punch(3.0);
+        this.hitStop.hit(0.13);
+        this.impactSlowTimer = 0.14;
+        this.cameraFeel.shake(0.5);
+        this.cameraFeel.punch(4.0);
         const at = this.stageChars.p1.root.position.clone().set(ev.x, ev.y, ev.z);
-        this.bursts.spawn(at, 0x8beeff, 36, 5.2, 0.10, 0.48);
-        this.bursts.spawn(at, 0xffffff, 18, 6.5, 0.08, 0.28);
+        this.bursts.spawn(at, 0x8beeff, 42, 5.8, 0.22, 0.5);
+        this.bursts.spawn(at, 0xffffff, 24, 7.0, 0.18, 0.3);
       } else if (ev.kind === 'pulse') {
         this.sound.play('pulse', 0.9);
-        this.hitStop.hit(0.08);
-        this.cameraFeel.shake(0.62);
-        this.cameraFeel.punch(3.5);
+        this.hitStop.hit(0.09);
+        this.impactSlowTimer = 0.18;
+        this.cameraFeel.shake(0.72);
+        this.cameraFeel.punch(4.5);
         const at = this.stageChars.p2.root.position.clone().set(ev.x, ev.y, ev.z);
-        this.bursts.spawn(at, 0xff2b55, 54, 5.8, 0.13, 0.65);
-        this.bursts.spawn(at, 0xffb3c1, 24, 3.8, 0.11, 0.50, 2.0);
+        this.bursts.spawn(at, 0xff2b55, 60, 6.4, 0.24, 0.72);
+        this.bursts.spawn(at, 0xffb3c1, 28, 4.2, 0.20, 0.54, 1.8);
       } else if (ev.kind === 'slash') {
         this.sound.play('sword_hit', 0.85);
         this.hitStop.hit(0.06);
@@ -640,8 +644,15 @@ export class ArenaApp {
     this.stats.add(rawDelta);
     this.telemetryAccumulator += Math.min(rawDelta, 0.5);
     const baseSimDt = this.hitStop.step(delta);
-    // Final-blow slow motion during KO cinematic!
-    const slowScale = this.koWinner ? (this.koElapsed < 2.6 ? 0.28 : 0.72) : 1.0;
+    if (this.impactSlowTimer > 0) this.impactSlowTimer = Math.max(0, this.impactSlowTimer - rawDelta);
+    // Final-blow KO slow motion + crisp heavy-impact slow-mo pulse!
+    const slowScale = this.koWinner
+      ? this.koElapsed < 2.6
+        ? 0.26
+        : 0.72
+      : this.impactSlowTimer > 0
+        ? 0.42
+        : 1.0;
     const simDt = baseSimDt * slowScale;
     if (this.koWinner) this.koElapsed += rawDelta;
     this.cameraFeel.restore(this.camera.camera);
@@ -759,16 +770,16 @@ export class ArenaApp {
         this.applyCameraPose();
       }
     } else if (this.koWinner) {
-      // Final-blow close cinematic shot framing both fighters!
+      // Final-blow low-angle hero orbit shot framing both fighters!
       const p1 = this.stageChars.p1.root.position;
       const p2 = this.stageChars.p2.root.position;
       const mx = (p1.x + p2.x) * 0.5;
       const mz = (p1.z + p2.z) * 0.5;
-      const angle = 0.35 + Math.min(this.koElapsed * 0.22, 0.8);
-      const dist = 7.4;
+      const angle = 0.35 + Math.min(this.koElapsed * 0.26, 1.05);
+      const dist = 6.2;
       this.camera.camera.position.lerp(
-        p1.clone().set(mx + Math.sin(angle) * dist, 2.35, mz + Math.cos(angle) * dist),
-        1 - Math.exp(-3.8 * Math.min(rawDelta, 0.1)),
+        p1.clone().set(mx + Math.sin(angle) * dist, 1.85, mz + Math.cos(angle) * dist),
+        1 - Math.exp(-4.2 * Math.min(rawDelta, 0.1)),
       );
       this.camera.camera.lookAt(mx, 1.15, mz);
     } else {

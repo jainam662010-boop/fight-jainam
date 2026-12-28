@@ -101,8 +101,8 @@ export class CombatSystem {
 
   private readonly ringGeo = new RingGeometry(0.84, 1.0, 40);
   private readonly slashArcGeo = new RingGeometry(1.1, 2.35, 24, 1, -Math.PI * 0.42, Math.PI * 0.84);
-  private readonly sphereGeo = new SphereGeometry(0.24, 14, 10);
-  private readonly trailGeo = new SphereGeometry(0.14, 10, 8);
+  private readonly sphereGeo = new SphereGeometry(0.32, 14, 10);
+  private readonly trailGeo = new SphereGeometry(0.22, 10, 8);
   private readonly crackBarGeo = new PlaneGeometry(1.0, 0.14);
   private readonly flashLight = new PointLight('#ffaa55', 0, 14, 1.8);
   private quickSlashCd = 0;
@@ -457,8 +457,9 @@ export class CombatSystem {
           this.spawnBranchingCrack(t.x, t.y, t.z);
           this.spawnShockwave(t.x, t.y, t.z, '#ffaa44', t.radius * 1.15);
           this.spawnShockwave(t.x, t.y + 0.04, t.z, '#dff4ff', t.radius * 1.48);
-          this.spawnSlashArc(p1Rig, t.y, '#ffbe55', 1.35);
-          this.flareLight(t.x, t.y, t.z, '#ff9933', 24);
+          this.spawnShockwave(t.x, t.y + 0.09, t.z, '#ffffff', t.radius * 1.85);
+          this.spawnSlashArc(p1Rig, t.y, '#ffbe55', 1.45);
+          this.flareLight(t.x, t.y, t.z, '#ff9933', 28);
           this.onImpact?.({ kind: 'earthshatter', x: t.x, y: t.y + 0.1, z: t.z });
           const dx = p2Rig.root.position.x - t.x;
           const dz = p2Rig.root.position.z - t.z;
@@ -472,7 +473,8 @@ export class CombatSystem {
         } else {
           this.spawnShockwave(t.x, t.y, t.z, '#ff2b55', t.radius * 1.12);
           this.spawnShockwave(t.x, t.y + 0.05, t.z, '#ff9bb0', t.radius * 1.45);
-          this.flareLight(t.x, t.y, t.z, '#ff2255', 22);
+          this.spawnShockwave(t.x, t.y + 0.12, t.z, '#ff1a40', t.radius * 1.9);
+          this.flareLight(t.x, t.y, t.z, '#ff2255', 26);
           this.onImpact?.({ kind: 'pulse', x: t.x, y: t.y + 0.25, z: t.z });
           const dx = p1Rig.root.position.x - t.x;
           const dz = p1Rig.root.position.z - t.z;
