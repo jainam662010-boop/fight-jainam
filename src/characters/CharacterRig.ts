@@ -245,7 +245,7 @@ export class CharacterRig {
   private actionTimer = 0;
   private actionDuration = 0;
   // 150ms input buffer so pressing Roll/Slide slightly before previous move ends fires seamlessly!
-  private bufferedMove: 'dodge' | 'slide' | null = null;
+  private bufferedMove: 'dodge' | 'slide' | 'light' | 'heavy' | 'cast_bolt' | 'pulse' | 'power' | null = null;
   private bufferTimer = 0;
   private skeletonHelper: SkeletonHelper | null = null;
   private readonly collisionHelper: Mesh;
@@ -789,6 +789,16 @@ export class CharacterRig {
     }
     // Input-buffer repeated Roll/Slide presses within 150ms instead of dropping them!
     if ((move === 'dodge' || move === 'slide') && this.actionState === 'dodge') {
+      this.bufferedMove = move;
+      this.bufferTimer = COMBAT_TIMINGS.inputBufferWindow;
+      return;
+    }
+    // Input-buffer attack & power presses within 150ms while busy in another action!
+    if (
+      (move === 'light' || move === 'heavy' || move === 'cast_bolt' || move === 'pulse' || move === 'power') &&
+      this.actionState &&
+      this.actionDuration < 50
+    ) {
       this.bufferedMove = move;
       this.bufferTimer = COMBAT_TIMINGS.inputBufferWindow;
       return;
