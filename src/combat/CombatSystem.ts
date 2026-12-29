@@ -33,7 +33,7 @@ export interface FighterStats {
 }
 
 interface Telegraph {
-  kind: 'earthshatter' | 'pulse';
+  kind: 'earthshatter' | 'pulse' | 'power';
   owner: 'p1' | 'p2';
   mesh: Mesh;
   mat: MeshBasicMaterial;
@@ -95,7 +95,7 @@ interface Projectile {
  * - Shared HP, stamina, cooldowns, 0.20s dodge i-frames, single-hit-per-attack enforcement.
  */
 export interface CombatImpactEvent {
-  readonly kind: 'earthshatter' | 'pulse' | 'bolt' | 'parry' | 'slash' | 'roar' | 'aegis';
+  readonly kind: 'earthshatter' | 'pulse' | 'bolt' | 'parry' | 'block' | 'slash' | 'roar' | 'aegis';
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -129,6 +129,7 @@ export class CombatSystem {
   private p1PowerCd = 0;
   private p2PowerCd = 0;
   private readonly pendingSlashes: { owner: 'p1' | 'p2'; timer: number; groundY: number }[] = [];
+  private readonly pendingCasts: { kind: 'bolt' | 'mandala'; owner: 'p1' | 'p2'; timer: number; groundY: number }[] = [];
 
   constructor() {
     this.group.name = 'combat_fx';
@@ -165,7 +166,7 @@ export class CombatSystem {
     return true;
   }
 
-  /** Generic Crimson Bolt usable by EITHER p1 or p2 when their archetype is 'brute'! */
+  /** Generic Crimson Bolt usable by EITHER p1 or p2 when their archetype is 'brute' — with real wind-up! */
   triggerCrimsonBoltFor(owner: 'p1' | 'p2', attacker: CharacterRig, target: CharacterRig): boolean {
     const stats = owner === 'p1' ? this.p1 : this.p2;
     if (stats.boltCd > 0 || this.koWinner) return false;
@@ -174,9 +175,33 @@ export class CombatSystem {
     const dx = target.root.position.x - attacker.root.position.x;
     const dz = target.root.position.z - attacker.root.position.z;
     const len = Math.hypot(dx, dz) || 1;
+    const ang = Math.atan2(dx / len, dz / len);
+    attacker.locomotion.facingAngle = ang;
+
+    // Immediate wind-up telegraph ring before bolt fires!
+    const sx = attacker.root.position.x + Math.sin(ang) * 0.85;
+    const sz = attacker.root.position.z + Math.cos(ang) * 0.85;
+    const sy = attacker.root.position.y + 1.45;
+    this.vfx.spawnRing(sx, sy, sz, '#ffd0d9', '#ff1f4b', 0.18, 1.15, COMBAT_TIMINGS.crimsonBoltWindup, 0.85, ang);
+    this.flareLight(sx, sy, sz, '#ff2255', 14);
+    this.pendingCasts.push({
+      kind: 'bolt',
+      owner,
+      timer: COMBAT_TIMINGS.crimsonBoltWindup,
+      groundY: attacker.root.position.y,
+    });
+    this.setBanner(stats, 'CHARGING BOLT');
+    return true;
+  }
+
+  private spawnCrimsonBoltProjectile(owner: 'p1' | 'p2', attacker: CharacterRig, target: CharacterRig): void {
+    const dx = target.root.position.x - attacker.root.position.x;
+    const dz = target.root.position.z - attacker.root.position.z;
+    const len = Math.hypot(dx, dz) || 1;
     const dirX = dx / len;
     const dirZ = dz / len;
-    attacker.locomotion.facingAngle = Math.atan2(dirX, dirZ);
+    const ang = Math.atan2(dirX, dirZ);
+    attacker.locomotion.facingAngle = ang;
 
     const mat = new MeshBasicMaterial({ color: '#ff3355', transparent: true, opacity: 0.98 });
     const tmat = new MeshBasicMaterial({ color: '#ff758f', transparent: true, opacity: 0.6, blending: AdditiveBlending, depthWrite: false });
@@ -187,9 +212,9 @@ export class CombatSystem {
     const sz = attacker.root.position.z + dirZ * 0.8;
     const sy = attacker.root.position.y + 1.45;
     mesh.position.set(sx, sy, sz);
-    mesh.rotation.y = Math.atan2(dirX, dirZ);
+    mesh.rotation.y = ang;
     trail.position.set(sx - dirX * 0.35, sy, sz - dirZ * 0.35);
-    this.vfx.spawnRing(sx, sy, sz, '#ffd0d9', '#ff1f4b', 0.25, 1.35, 0.34, 0.88, Math.atan2(dirX, dirZ));
+    this.vfx.spawnRing(sx, sy, sz, '#ffd0d9', '#ff1f4b', 0.25, 1.35, 0.34, 0.88, ang);
     this.vfx.spawnShards(sx, sy, sz, '#ff4d6d', '#c80f32', 6, 0.55, attacker.root.position.y);
     this.group.add(mesh, trail);
 
@@ -206,8 +231,7 @@ export class CombatSystem {
       damage: COMBAT_TIMINGS.crimsonBoltDamage,
       deflected: false,
     });
-    this.setBanner(stats, 'CRIMSON BOLT');
-    return true;
+    this.setBanner(owner === 'p1' ? this.p1 : this.p2, 'CRIMSON BOLT');
   }
 
   /** Generic Telekinetic Pulse usable by EITHER p1 or p2 when their archetype is 'brute'! */
@@ -275,6 +299,7 @@ export class CombatSystem {
     this.p1PowerCd = 0;
     this.p2PowerCd = 0;
     this.pendingSlashes.length = 0;
+    this.pendingCasts.length = 0;
     this.flashLight.intensity = 0;
     this.earthVfx.reset();
     this.vfx.reset();
@@ -326,36 +351,13 @@ export class CombatSystem {
     if (arch === 'silva') {
       rig.triggerMove('cast_bolt');
       const ang = rig.locomotion.facingAngle;
-      const fx = Math.sin(ang);
-      const fz = Math.cos(ang);
-      const mx = rig.root.position.x + fx * 1.4;
-      const mz = rig.root.position.z + fz * 1.4;
-      this.spawnFateMandala(mx, groundY + 1.35, mz, ang, 1.45);
-      this.spawnShockwave(rig.root.position.x, groundY, rig.root.position.z, '#ffcf54', 3.4);
-      this.flareLight(mx, groundY + 1.2, mz, '#ffcf54', 24);
-      // Launch golden Steel Magic Ankh bolt straight ahead!
-      const bMat = new MeshBasicMaterial({ color: '#ffdd66' });
-      const tMat = new MeshBasicMaterial({ color: '#5eeaff', transparent: true, opacity: 0.72, blending: AdditiveBlending, depthWrite: false });
-      const mesh = new Mesh(this.boltGeo, bMat);
-      mesh.scale.set(0.85, 0.85, 1.85);
-      const trail = new Mesh(this.trailGeo, tMat);
-      mesh.position.set(mx, groundY + 1.25, mz);
-      trail.position.copy(mesh.position);
-      this.group.add(mesh, trail);
-      this.projectiles.push({
-        owner,
-        mesh,
-        trail,
-        x: mx,
-        y: groundY + 1.25,
-        z: mz,
-        vx: fx * 13.5,
-        vz: fz * 13.5,
-        damage: 24,
-        life: 2.2,
-        deflected: false,
-      });
-      this.setBanner(stats, 'ANKH MANDALA!');
+      const mx = rig.root.position.x + Math.sin(ang) * 1.4;
+      const mz = rig.root.position.z + Math.cos(ang) * 1.4;
+      // Wind-up sacred mandala before projectile launches!
+      this.spawnFateMandala(mx, groundY + 1.35, mz, ang, 1.35);
+      this.flareLight(mx, groundY + 1.2, mz, '#ffcf54', 14);
+      this.pendingCasts.push({ kind: 'mandala', owner, timer: 0.42, groundY });
+      this.setBanner(stats, 'CHARGING ANKH');
       return true;
     }
 
@@ -482,15 +484,13 @@ export class CombatSystem {
   }
 
   /**
-   * Real combat power burst for both fighters (nothing useless!):
+   * Real combat power burst for both fighters with readable wind-up telegraph (damage on contact frame!):
    * - Brute War Roar (E): 4.8m crimson shockwave, 14 dmg, heavy knockback, deep roar audio.
    * - Silva Aegis Burst (Q) / Paladin Frost Surge (Q): 4.6m mandala/frost wave, 14 dmg, knockback, resonant audio.
    */
-  triggerPowerBurst(owner: 'p1' | 'p2', attackerRig: CharacterRig, targetRig: CharacterRig, groundY: number): boolean {
+  triggerPowerBurst(owner: 'p1' | 'p2', attackerRig: CharacterRig, _targetRig: CharacterRig, groundY: number): boolean {
     if (this.koWinner) return false;
     const attackerArch = owner === 'p1' ? this.p1Archetype : this.p2Archetype;
-    const targetId = owner === 'p1' ? 'p2' : 'p1';
-    const targetStats = owner === 'p1' ? this.p2 : this.p1;
     const attackerStats = owner === 'p1' ? this.p1 : this.p2;
     if (owner === 'p1' ? this.p1PowerCd > 0 : this.p2PowerCd > 0) return false;
     if (owner === 'p1') this.p1PowerCd = 4.5;
@@ -498,35 +498,35 @@ export class CombatSystem {
     const radius = attackerArch === 'brute' ? 4.8 : 4.6;
     const isSilva = attackerArch === 'silva';
     const colB = attackerArch === 'brute' ? '#ff2255' : isSilva ? '#ffd06b' : '#5ec8ff';
-    const colA = attackerArch === 'brute' ? '#ffd0d9' : '#ffffff';
     attackerRig.triggerMove('power');
-    this.vfx.spawnRing(attackerRig.root.position.x, groundY + 0.08, attackerRig.root.position.z, colA, colB, 0.5, radius, 0.68, 0.95);
-    if (isSilva) {
-      this.vfx.spawnMandala(attackerRig.root.position.x, groundY + 1.25, attackerRig.root.position.z, attackerRig.locomotion.facingAngle, '#fff4cc', '#ffd06b', 1.9, 0.95);
-    } else if (attackerArch === 'brute') {
-      this.vfx.spawnRing(attackerRig.root.position.x, groundY + 0.16, attackerRig.root.position.z, '#ffffff', '#ff2255', 0.35, radius * 0.72, 0.48, 0.88);
-    }
-    this.vfx.spawnShards(attackerRig.root.position.x, groundY + 0.8, attackerRig.root.position.z, colA, colB, 12, 1.05, groundY);
-    this.flareLight(attackerRig.root.position.x, groundY + 1.1, attackerRig.root.position.z, colB, 30);
-    this.onImpact?.({ kind: attackerArch === 'brute' ? 'roar' : 'aegis', x: attackerRig.root.position.x, y: groundY + 1.0, z: attackerRig.root.position.z });
-    const dx = targetRig.root.position.x - attackerRig.root.position.x;
-    const dz = targetRig.root.position.z - attackerRig.root.position.z;
-    const dist = Math.hypot(dx, dz);
-    if (dist <= radius) {
-      const nx = dist > 0.01 ? dx / dist : 1;
-      const nz = dist > 0.01 ? dz / dist : 0;
-      targetRig.applyKnockback(nx * 9.0, nz * 9.0);
-      this.applyDamage(
-        targetStats,
-        14,
-        attackerArch === 'brute' ? '-14 ROAR!' : isSilva ? '-14 AEGIS' : '-14 SURGE',
-        targetRig,
-        attackerRig,
-        targetId,
-        owner,
-      );
-    }
-    this.setBanner(attackerStats, attackerArch === 'brute' ? 'WAR ROAR!' : isSilva ? 'AEGIS BURST!' : 'FROST SURGE!');
+
+    // Ground telegraph ring so the defender can read & react before the burst lands!
+    const mat = new MeshBasicMaterial({
+      color: colB,
+      transparent: true,
+      opacity: 0.45,
+      side: DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new Mesh(this.ringGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(attackerRig.root.position.x, groundY + 0.06, attackerRig.root.position.z);
+    mesh.scale.setScalar(radius);
+    this.group.add(mesh);
+    this.telegraphs.push({
+      kind: 'power',
+      owner,
+      mesh,
+      mat,
+      x: attackerRig.root.position.x,
+      z: attackerRig.root.position.z,
+      y: groundY,
+      radius,
+      elapsed: 0,
+      windup: 0.38,
+      triggered: false,
+    });
+    this.setBanner(attackerStats, attackerArch === 'brute' ? 'ROAR WIND-UP' : isSilva ? 'AEGIS CHARGE' : 'SURGE CHARGE');
     return true;
   }
 
@@ -624,6 +624,50 @@ export class CombatSystem {
         }
       }
     }
+    for (let i = this.pendingCasts.length - 1; i >= 0; i -= 1) {
+      const pc = this.pendingCasts[i]!;
+      pc.timer -= dt;
+      if (pc.timer <= 0) {
+        this.pendingCasts.splice(i, 1);
+        if (this.koWinner) continue;
+        const atkRig = pc.owner === 'p1' ? p1Rig : p2Rig;
+        const defRig = pc.owner === 'p1' ? p2Rig : p1Rig;
+        if (pc.kind === 'bolt') {
+          this.spawnCrimsonBoltProjectile(pc.owner, atkRig, defRig);
+        } else {
+          const ang = atkRig.locomotion.facingAngle;
+          const fx = Math.sin(ang);
+          const fz = Math.cos(ang);
+          const mx = atkRig.root.position.x + fx * 1.4;
+          const mz = atkRig.root.position.z + fz * 1.4;
+          this.spawnFateMandala(mx, pc.groundY + 1.35, mz, ang, 1.55);
+          this.spawnShockwave(atkRig.root.position.x, pc.groundY, atkRig.root.position.z, '#ffcf54', 3.4);
+          this.flareLight(mx, pc.groundY + 1.2, mz, '#ffcf54', 24);
+          const bMat = new MeshBasicMaterial({ color: '#ffdd66' });
+          const tMat = new MeshBasicMaterial({ color: '#5eeaff', transparent: true, opacity: 0.72, blending: AdditiveBlending, depthWrite: false });
+          const mesh = new Mesh(this.boltGeo, bMat);
+          mesh.scale.set(0.85, 0.85, 1.85);
+          const trail = new Mesh(this.trailGeo, tMat);
+          mesh.position.set(mx, pc.groundY + 1.25, mz);
+          trail.position.copy(mesh.position);
+          this.group.add(mesh, trail);
+          this.projectiles.push({
+            owner: pc.owner,
+            mesh,
+            trail,
+            x: mx,
+            y: pc.groundY + 1.25,
+            z: mz,
+            vx: fx * 13.5,
+            vz: fz * 13.5,
+            damage: 24,
+            life: 2.2,
+            deflected: false,
+          });
+          this.setBanner(pc.owner === 'p1' ? this.p1 : this.p2, 'ANKH MANDALA!');
+        }
+      }
+    }
     if (this.flashLight.intensity > 0.1) {
       this.flashLight.intensity *= Math.exp(-14 * dt);
     } else {
@@ -688,6 +732,43 @@ export class CombatSystem {
             defRig.applyKnockback(nx * 6.5, nz * 6.5);
             this.applyDamage(defStats, COMBAT_TIMINGS.earthshatterDamage, `-${COMBAT_TIMINGS.earthshatterDamage} SHATTER`, defRig, atkRig, defId, t.owner);
           }
+        } else if (t.kind === 'power') {
+          const atkRig = t.owner === 'p1' ? p1Rig : p2Rig;
+          const defRig = t.owner === 'p1' ? p2Rig : p1Rig;
+          const atkStats = t.owner === 'p1' ? this.p1 : this.p2;
+          const defStats = t.owner === 'p1' ? this.p2 : this.p1;
+          const defId = t.owner === 'p1' ? 'p2' : 'p1';
+          const atkArch = t.owner === 'p1' ? this.p1Archetype : this.p2Archetype;
+          const isSilva = atkArch === 'silva';
+          const colB = atkArch === 'brute' ? '#ff2255' : isSilva ? '#ffd06b' : '#5ec8ff';
+          const colA = atkArch === 'brute' ? '#ffd0d9' : '#ffffff';
+          this.vfx.spawnRing(t.x, t.y + 0.08, t.z, colA, colB, 0.5, t.radius, 0.68, 0.95);
+          if (isSilva) {
+            this.vfx.spawnMandala(t.x, t.y + 1.25, t.z, atkRig.locomotion.facingAngle, '#fff4cc', '#ffd06b', 1.9, 0.95);
+          } else if (atkArch === 'brute') {
+            this.vfx.spawnRing(t.x, t.y + 0.16, t.z, '#ffffff', '#ff2255', 0.35, t.radius * 0.72, 0.48, 0.88);
+          }
+          this.vfx.spawnShards(t.x, t.y + 0.8, t.z, colA, colB, 12, 1.05, t.y);
+          this.flareLight(t.x, t.y + 1.1, t.z, colB, 30);
+          this.onImpact?.({ kind: atkArch === 'brute' ? 'roar' : 'aegis', x: t.x, y: t.y + 1.0, z: t.z });
+          const dx = defRig.root.position.x - t.x;
+          const dz = defRig.root.position.z - t.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist <= t.radius && !this.koWinner) {
+            const nx = dist > 0.01 ? dx / dist : 1;
+            const nz = dist > 0.01 ? dz / dist : 0;
+            defRig.applyKnockback(nx * 9.0, nz * 9.0);
+            this.applyDamage(
+              defStats,
+              14,
+              atkArch === 'brute' ? '-14 ROAR!' : isSilva ? '-14 AEGIS' : '-14 SURGE',
+              defRig,
+              atkRig,
+              defId,
+              t.owner,
+            );
+          }
+          this.setBanner(atkStats, atkArch === 'brute' ? 'WAR ROAR!' : isSilva ? 'AEGIS BURST!' : 'FROST SURGE!');
         } else {
           const atkRig = t.owner === 'p1' ? p1Rig : p2Rig;
           const defRig = t.owner === 'p1' ? p2Rig : p1Rig;
