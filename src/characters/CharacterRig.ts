@@ -506,21 +506,38 @@ export class CharacterRig {
         }
         if (!gltf) throw lastErr ?? new Error(`Failed to load ${url}`);
         model = gltf.scene;
-        // Strip root translation tracks (Mixamo 'Hips', Dark Knight/Silva 'pelvis'/'root',
-        // AND Dr Steel/Silva 'Armature.position' which caused roll=5.08 / walk=1.67 / run=4.77 snap-backs!)
-        // so all characters stay cleanly grounded in-place with zero snapping or double-motion!
-        const isRootMotionTrack = (name: string): boolean => {
+        // Strip horizontal root motion tracks while preserving vertical (Y) height on Dr Steel's
+        // Armature.position so he never sinks into the floor during roll or loses natural bounce.
+        const isDeletedRootTrack = (name: string): boolean => {
           const lower = name.toLowerCase();
           return (
             lower.includes('hips.position') ||
             lower.includes('pelvis.position') ||
-            lower.includes('root.position') ||
-            lower.includes('armature.position')
+            lower.includes('root.position')
           );
         };
         clips = gltf.animations.map((raw) => {
           const cloned = raw.clone();
-          cloned.tracks = cloned.tracks.filter((t) => !isRootMotionTrack(t.name));
+          const clipIsRoll = cloned.name.toLowerCase().includes('roll');
+          cloned.tracks = cloned.tracks
+            .filter((t) => !isDeletedRootTrack(t.name))
+            .map((t) => {
+              if (!t.name.toLowerCase().includes('armature.position')) return t;
+              const vals = t.values;
+              if (vals.length < 3) return t;
+              const x0 = vals[0]!;
+              const y0 = vals[1]!;
+              const z0 = vals[2]!;
+              for (let i = 0; i < vals.length; i += 3) {
+                vals[i] = x0; // lock horizontal X
+                vals[i + 2] = z0; // lock horizontal Z
+                if (clipIsRoll) {
+                  // Prevent roll crouch frames from sinking underground while keeping the upward flip lift.
+                  vals[i + 1] = Math.max(y0, vals[i + 1]!);
+                }
+              }
+              return t;
+            });
           return cloned;
         });
 
