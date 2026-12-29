@@ -156,6 +156,7 @@ interface ShardSlot {
 interface SpireSlot {
   mesh: Mesh;
   mat: MeshStandardMaterial;
+  groundY: number;
   targetH: number;
   elapsed: number;
   duration: number;
@@ -246,7 +247,7 @@ export class CombatVfxPool {
       const mesh = new Mesh(this.spireGeo, mat);
       mesh.visible = false;
       this.group.add(mesh);
-      this.spires.push({ mesh, mat, targetH: 1.2, elapsed: 0, duration: 0.75, active: false });
+      this.spires.push({ mesh, mat, groundY: 0, targetH: 1.2, elapsed: 0, duration: 0.75, active: false });
     }
   }
 
@@ -380,6 +381,7 @@ export class CombatVfxPool {
       sp.active = true;
       sp.elapsed = 0;
       sp.duration = 0.78;
+      sp.groundY = groundY;
       sp.targetH = 0.95 + (i % 3) * 0.32;
       sp.mat.color.set(color);
       sp.mat.emissive.set(emissive);
@@ -519,7 +521,7 @@ export class CombatVfxPool {
       }
       const h = p < 0.2 ? sp.targetH * (p / 0.2) : sp.targetH * Math.max(0.01, 1 - (p - 0.35) / 0.65);
       sp.mesh.scale.y = Math.max(0.01, h);
-      sp.mesh.position.y = Math.max(0.01, h * 0.45);
+      sp.mesh.position.y = sp.groundY + Math.max(0.01, h * 0.45);
       sp.mat.opacity = (1 - p) * 0.92;
     }
   }

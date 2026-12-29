@@ -258,7 +258,7 @@ export class ArenaApp {
       },
       onNameChange: (name) => {
         if (this.network.role !== 'local') {
-          this.network.sendPick(this.localPlayer === 'p2' ? 'p2' : this.stageChars.combat.p1Archetype === 'silva' ? 'silva' : 'p1', this.selectLocalLocked, name);
+          this.network.sendPick(this.localFighterId(), this.selectLocalLocked, name);
         }
       },
       onTouchModeChange: () => {
@@ -445,7 +445,8 @@ export class ArenaApp {
         this.sound.play('pulse', 0.9);
         this.cameraFeel.shake(0.65);
       } else if (move === 'power') {
-        this.sound.play(_slot === 'p2' ? 'roar' : 'aegis', 0.92);
+        const arch = _slot === 'p2' ? this.stageChars.p2Archetype : this.stageChars.combat.p1Archetype;
+        this.sound.play(arch === 'brute' ? 'roar' : 'aegis', 0.92);
         this.cameraFeel.shake(0.6);
       } else if (move === 'cast_bolt') {
         this.sound.play('bolt_cast', 0.8);
@@ -493,13 +494,19 @@ export class ArenaApp {
     elements.stage.addEventListener('contextmenu', this.onContextMenu);
   }
 
+  private localArchetype(): 'paladin' | 'silva' | 'brute' {
+    return this.localPlayer === 'p2' ? this.stageChars.p2Archetype : this.stageChars.combat.p1Archetype;
+  }
+
+  private localFighterId(): Fighter['id'] {
+    const arch = this.localArchetype();
+    return arch === 'brute' ? 'p2' : arch === 'silva' ? 'silva' : 'p1';
+  }
+
   private syncTouchControls(): void {
+    const myArch = this.localArchetype();
     const fighter: 'p1' | 'silva' | 'p2' =
-      this.localPlayer === 'p2'
-        ? 'p2'
-        : this.stageChars.combat.p1Archetype === 'silva'
-          ? 'silva'
-          : 'p1';
+      myArch === 'brute' ? 'p2' : myArch === 'silva' ? 'silva' : 'p1';
     const shouldShow =
       isTouchDevice() &&
       this.bootComplete &&
@@ -648,6 +655,7 @@ export class ArenaApp {
       void this.stageChars.p1.swapModel('assets/models/characters/p1_paladin_packed.glb');
     } else {
       this.setLocalPlayerSide('p2');
+      void this.stageChars.setSlotArchetype('p2', 'brute');
     }
   }
 
@@ -693,7 +701,7 @@ export class ArenaApp {
     this.onSkipIntro();
     this.charSelect = mountCharacterSelect(this.elements.hudRoot, {
       seconds: online ? 30 : 0,
-      initialId: this.localPlayer === 'p2' ? 'p2' : this.stageChars.combat.p1Archetype === 'silva' ? 'silva' : 'p1',
+      initialId: this.localFighterId(),
       onBack: () => {
         this.closeCharacterSelect(false);
         this.menu.show('title');
@@ -722,6 +730,8 @@ export class ArenaApp {
         } else if (id === 'p1') {
           this.stageChars.combat.p1Archetype = 'paladin';
           void this.stageChars.p1.swapModel('assets/models/characters/p1_paladin_packed.glb');
+        } else {
+          void this.stageChars.setSlotArchetype('p2', 'brute');
         }
         const rig = showP2 ? this.stageChars.p2 : this.stageChars.p1;
         rig.player.playState('idle');
@@ -1266,10 +1276,13 @@ export class ArenaApp {
     }
     if (this.lastStageSnap) {
       this.combatHud.update(this.lastStageSnap.p1Combat, this.lastStageSnap.p2Combat);
-      const c = this.localPlayer === 'p1' ? this.lastStageSnap.p1Combat : this.lastStageSnap.p2Combat;
-      const atkFrac = this.localPlayer === 'p1' ? c.earthshatterCd / 5.0 : c.boltCd / 1.8;
-      const spFrac = this.localPlayer === 'p1' ? 0 : c.pulseCd / 4.0;
-      this.touchControls?.setCooldowns(atkFrac, spFrac);
+    }
+    if (this.touchControls) {
+      const c = this.localPlayer === 'p2' ? this.stageChars.combat.p2 : this.stageChars.combat.p1;
+      const myArch = this.localArchetype();
+      const atkFrac = myArch === 'brute' ? c.boltCd / 1.8 : c.earthshatterCd / 5.0;
+      const spFrac = myArch === 'brute' ? c.pulseCd / 4.0 : 0;
+      this.touchControls.setCooldowns(atkFrac, spFrac);
     }
     this.syncTouchControls();
     this.bursts.update(simDt);
@@ -1279,9 +1292,10 @@ export class ArenaApp {
     if (this.stepDustTimer >= 0.22) {
       this.stepDustTimer = 0;
       const groundY = ARENA_MAPS[this.activeMap].ice.topY;
+      const archColor = (a: 'paladin' | 'silva' | 'brute') => (a === 'silva' ? '#ffd06b' : a === 'brute' ? '#ff3355' : '#5ec8ff');
       for (const [rig, colB] of [
-        [this.stageChars.p1, this.stageChars.combat.p1Archetype === 'silva' ? '#ffd06b' : '#5ec8ff'],
-        [this.stageChars.p2, '#ff3355'],
+        [this.stageChars.p1, archColor(this.stageChars.combat.p1Archetype)],
+        [this.stageChars.p2, archColor(this.stageChars.p2Archetype)],
       ] as const) {
         const sp = Math.hypot(rig.locomotion.vx, rig.locomotion.vz);
         if (sp > 2.6) {

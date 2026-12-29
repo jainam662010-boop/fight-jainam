@@ -56,10 +56,11 @@ export class CharacterStage {
 
   setSlotArchetype(slot: 'p1' | 'p2', archetype: FighterArchetype): Promise<CharacterAudit> {
     if (slot === 'p1') {
-      this.combat.p1Archetype = archetype === 'silva' ? 'silva' : 'paladin';
+      this.combat.p1Archetype = archetype;
       return this.p1.swapModel(CharacterStage.modelPathFor(archetype));
     }
     this.p2Archetype = archetype;
+    this.combat.p2Archetype = archetype;
     return this.p2.swapModel(CharacterStage.modelPathFor(archetype));
   }
 
@@ -198,84 +199,66 @@ export class CharacterStage {
     time: number,
     dt: number,
   ): CharacterStageSnapshot {
-    // Player 1 discrete actions (attacks always face the opponent; dodge cancels recovery)
-    if (p1Cmd.light) {
-      this.p1.facePoint(this.p2.locomotion.x, this.p2.locomotion.z);
-      if (this.combat.triggerEarthshatter(this.p1, this.arena.ice.topY)) {
-        this.recordMove('p1', this.combat.p1Archetype === 'silva' ? 'cast_bolt' : 'heavy');
-      } else if (this.combat.triggerQuickSlash(this.p1, this.p2, this.arena.ice.topY)) {
-        this.recordMove('p1', 'light');
-      }
-    }
-    if (p1Cmd.guard && !this.combat.p1.guarding) {
-      this.p1.facePoint(this.p2.locomotion.x, this.p2.locomotion.z);
-      this.combat.setGuard(true);
-      this.p1.triggerMove('block');
-      this.recordMove('p1', 'block');
-    } else if (!p1Cmd.guard && this.combat.p1.guarding) {
-      this.combat.setGuard(false);
-    }
-    if (p1Cmd.spin) {
-      this.p1.facePoint(this.p2.locomotion.x, this.p2.locomotion.z);
-      this.p1.triggerMove('spin');
-      this.recordMove('p1', 'spin');
-      const colB = this.combat.p1Archetype === 'silva' ? '#ffd06b' : '#5ec8ff';
-      this.combat.vfx.spawnSlash(this.p1.root.position.x, this.arena.ice.topY + 1.1, this.p1.root.position.z, this.p1.locomotion.facingAngle, '#ffffff', colB, 1.38);
-    }
-    if (p1Cmd.power) {
-      this.p1.facePoint(this.p2.locomotion.x, this.p2.locomotion.z);
-      if (this.combat.triggerPowerBurst('p1', this.p1, this.p2, this.arena.ice.topY)) {
-        this.recordMove('p1', 'power');
-      }
-    }
-    if (p1Cmd.roll && this.combat.notifyDodge('p1')) {
-      this.p1.triggerMove('dodge');
-      this.recordMove('p1', 'dodge');
-      const colB = this.combat.p1Archetype === 'silva' ? '#ffd06b' : '#5ec8ff';
-      this.combat.vfx.spawnDashWake(this.p1.root.position.x, this.arena.ice.topY, this.p1.root.position.z, this.p1.locomotion.facingAngle, '#ffffff', colB);
-    }
-    if (p1Cmd.slide && this.combat.notifyDodge('p1')) {
-      this.p1.triggerMove('slide');
-      this.recordMove('p1', 'slide');
-      const colB = this.combat.p1Archetype === 'silva' ? '#ffd06b' : '#5ec8ff';
-      this.combat.vfx.spawnDashWake(this.p1.root.position.x, this.arena.ice.topY, this.p1.root.position.z, this.p1.locomotion.facingAngle, '#ffffff', colB);
-    }
+    // Dispatch moves strictly by EACH player's actual archetype (supports mirror matches & Brute on P1!)
+    const dispatch = (
+      slot: 'p1' | 'p2',
+      rig: CharacterRig,
+      foeRig: CharacterRig,
+      arch: FighterArchetype,
+      cmd: PlayerInputCommand,
+    ): void => {
+      const stats = slot === 'p1' ? this.combat.p1 : this.combat.p2;
+      const colB = arch === 'silva' ? '#ffd06b' : arch === 'brute' ? '#ff2255' : '#5ec8ff';
+      const colA = arch === 'silva' ? '#fff4cc' : arch === 'brute' ? '#ffd0d9' : '#ffffff';
 
-    // Player 2 discrete actions (attacks always face the opponent; dodge cancels recovery)
-    if (p2Cmd.light) {
-      this.p2.facePoint(this.p1.locomotion.x, this.p1.locomotion.z);
-      if (this.combat.triggerCrimsonBolt(this.p2, this.p1)) {
-        this.recordMove('p2', 'cast_bolt');
+      if (cmd.light) {
+        rig.facePoint(foeRig.locomotion.x, foeRig.locomotion.z);
+        if (arch === 'brute') {
+          if (this.combat.triggerCrimsonBoltFor(slot, rig, foeRig)) this.recordMove(slot, 'cast_bolt');
+        } else if (this.combat.triggerEarthshatter(rig, this.arena.ice.topY, slot)) {
+          this.recordMove(slot, arch === 'silva' ? 'cast_bolt' : 'heavy');
+        } else if (this.combat.triggerQuickSlash(rig, foeRig, this.arena.ice.topY, slot)) {
+          this.recordMove(slot, 'light');
+        }
       }
-    }
-    if (p2Cmd.heavy) {
-      this.p2.facePoint(this.p1.locomotion.x, this.p1.locomotion.z);
-      if (this.combat.triggerPulse(this.p2, this.arena.ice.topY)) {
-        this.recordMove('p2', 'pulse');
+      if (cmd.heavy && arch === 'brute') {
+        rig.facePoint(foeRig.locomotion.x, foeRig.locomotion.z);
+        if (this.combat.triggerPulseFor(slot, rig, this.arena.ice.topY)) this.recordMove(slot, 'pulse');
       }
-    }
-    if (p2Cmd.spin) {
-      this.p2.facePoint(this.p1.locomotion.x, this.p1.locomotion.z);
-      this.p2.triggerMove('spin');
-      this.recordMove('p2', 'spin');
-      this.combat.vfx.spawnSlash(this.p2.root.position.x, this.arena.ice.topY + 1.15, this.p2.root.position.z, this.p2.locomotion.facingAngle, '#ffd0d9', '#ff2255', 1.42);
-    }
-    if (p2Cmd.power) {
-      this.p2.facePoint(this.p1.locomotion.x, this.p1.locomotion.z);
-      if (this.combat.triggerPowerBurst('p2', this.p2, this.p1, this.arena.ice.topY)) {
-        this.recordMove('p2', 'power');
+      if (arch !== 'brute') {
+        if (cmd.guard && !stats.guarding) {
+          rig.facePoint(foeRig.locomotion.x, foeRig.locomotion.z);
+          this.combat.setGuard(true, slot);
+          rig.triggerMove('block');
+          this.recordMove(slot, 'block');
+        } else if (!cmd.guard && stats.guarding) {
+          this.combat.setGuard(false, slot);
+        }
       }
-    }
-    if (p2Cmd.roll && this.combat.notifyDodge('p2')) {
-      this.p2.triggerMove('dodge');
-      this.recordMove('p2', 'dodge');
-      this.combat.vfx.spawnDashWake(this.p2.root.position.x, this.arena.ice.topY, this.p2.root.position.z, this.p2.locomotion.facingAngle, '#ffd0d9', '#ff2255');
-    }
-    if (p2Cmd.slide && this.combat.notifyDodge('p2')) {
-      this.p2.triggerMove('slide');
-      this.recordMove('p2', 'slide');
-      this.combat.vfx.spawnDashWake(this.p2.root.position.x, this.arena.ice.topY, this.p2.root.position.z, this.p2.locomotion.facingAngle, '#ffd0d9', '#ff2255');
-    }
+      if (cmd.spin) {
+        rig.facePoint(foeRig.locomotion.x, foeRig.locomotion.z);
+        rig.triggerMove('spin');
+        this.recordMove(slot, 'spin');
+        this.combat.vfx.spawnSlash(rig.root.position.x, this.arena.ice.topY + 1.1, rig.root.position.z, rig.locomotion.facingAngle, colA, colB, 1.38);
+      }
+      if (cmd.power) {
+        rig.facePoint(foeRig.locomotion.x, foeRig.locomotion.z);
+        if (this.combat.triggerPowerBurst(slot, rig, foeRig, this.arena.ice.topY)) this.recordMove(slot, 'power');
+      }
+      if (cmd.roll && this.combat.notifyDodge(slot)) {
+        rig.triggerMove('dodge');
+        this.recordMove(slot, 'dodge');
+        this.combat.vfx.spawnDashWake(rig.root.position.x, this.arena.ice.topY, rig.root.position.z, rig.locomotion.facingAngle, colA, colB);
+      }
+      if (cmd.slide && this.combat.notifyDodge(slot)) {
+        rig.triggerMove('slide');
+        this.recordMove(slot, 'slide');
+        this.combat.vfx.spawnDashWake(rig.root.position.x, this.arena.ice.topY, rig.root.position.z, rig.locomotion.facingAngle, colA, colB);
+      }
+    };
+
+    dispatch('p1', this.p1, this.p2, this.combat.p1Archetype, p1Cmd);
+    dispatch('p2', this.p2, this.p1, this.p2Archetype, p2Cmd);
 
     const clamp = (x: number, z: number) => {
       if (isInsideArena(x, z, this.arena.bounds)) return { x, z };
@@ -354,12 +337,13 @@ export class CharacterStage {
     this.combat.vfx.update(dt);
     if (snapshot.p1Archetype && snapshot.p1Archetype !== this.remoteP1Archetype) {
       this.remoteP1Archetype = snapshot.p1Archetype;
-      this.combat.p1Archetype = snapshot.p1Archetype === 'silva' ? 'silva' : 'paladin';
+      this.combat.p1Archetype = snapshot.p1Archetype;
       this.onRemoteArchetypeChange?.('p1', snapshot.p1Archetype);
     }
     if (snapshot.p2Archetype && snapshot.p2Archetype !== this.remoteP2Archetype) {
       this.remoteP2Archetype = snapshot.p2Archetype;
       this.p2Archetype = snapshot.p2Archetype;
+      this.combat.p2Archetype = snapshot.p2Archetype;
       this.onRemoteArchetypeChange?.('p2', snapshot.p2Archetype);
     }
 
@@ -414,16 +398,25 @@ export class CharacterStage {
           if (arch === 'silva') {
             this.combat.vfx.spawnMandala(rig.root.position.x, yTop + 1.25, rig.root.position.z, rig.locomotion.facingAngle, '#fff4cc', '#ffd06b', 1.45, 0.8);
           }
-          this.combat.vfx.spawnRing(rig.root.position.x, yTop + 1.15, rig.root.position.z, colA, colB, 0.25, 1.6, 0.38, 0.9, rig.locomotion.facingAngle);
-          this.combat.vfx.spawnShards(rig.root.position.x, yTop + 1.1, rig.root.position.z, colA, colB, 8, 0.85, yTop);
+          // Spawn a visual-only travelling bolt on the guest so Brute & Silva bolts fly visibly!
+          const fx = Math.sin(rig.locomotion.facingAngle);
+          const fz = Math.cos(rig.locomotion.facingAngle);
+          const bx = rig.root.position.x + fx * 0.9;
+          const bz = rig.root.position.z + fz * 0.9;
+          for (let step = 0; step < 3; step += 1) {
+            this.combat.vfx.spawnRing(bx + fx * step * 1.4, yTop + 1.25, bz + fz * step * 1.4, colA, colB, 0.25, 1.35, 0.42 + step * 0.08, 0.92, rig.locomotion.facingAngle);
+          }
+          this.combat.vfx.spawnShards(bx, yTop + 1.15, bz, colA, colB, 10, 0.95, yTop);
         } else if (f.lastMove === 'pulse') {
           this.combat.vfx.spawnRing(rig.root.position.x, yTop + 0.08, rig.root.position.z, '#ffd0d9', '#ff2255', 0.45, 4.4, 0.55, 0.95);
           this.combat.vfx.spawnSpireRing(rig.root.position.x, yTop, rig.root.position.z, '#ff4d6d', '#cc1138', 3.6);
           this.combat.vfx.spawnShards(rig.root.position.x, yTop + 0.35, rig.root.position.z, '#ff4d6d', '#aa0e2e', 14, 1.1, yTop);
         } else if (f.lastMove === 'power') {
-          this.combat.vfx.spawnRing(rig.root.position.x, yTop + 0.08, rig.root.position.z, colA, colB, 0.5, 4.6, 0.68, 0.95);
+          this.combat.vfx.spawnRing(rig.root.position.x, yTop + 0.08, rig.root.position.z, colA, colB, 0.5, arch === 'brute' ? 4.8 : 4.6, 0.68, 0.95);
           if (arch === 'silva') {
             this.combat.vfx.spawnMandala(rig.root.position.x, yTop + 1.25, rig.root.position.z, rig.locomotion.facingAngle, '#fff4cc', '#ffd06b', 1.85, 0.9);
+          } else if (arch === 'brute') {
+            this.combat.vfx.spawnRing(rig.root.position.x, yTop + 0.16, rig.root.position.z, '#ffffff', '#ff2255', 0.35, 4.8 * 0.72, 0.48, 0.88);
           }
           this.combat.vfx.spawnShards(rig.root.position.x, yTop + 0.85, rig.root.position.z, colA, colB, 12, 0.95, yTop);
         } else if (f.lastMove === 'dodge' || f.lastMove === 'slide') {

@@ -106,7 +106,8 @@ export class CombatSystem {
   readonly p1: FighterStats;
   readonly p2: FighterStats;
   koWinner: 'p1' | 'p2' | null = null;
-  p1Archetype: 'paladin' | 'silva' = 'paladin';
+  p1Archetype: 'paladin' | 'silva' | 'brute' = 'paladin';
+  p2Archetype: 'paladin' | 'silva' | 'brute' = 'brute';
   onWindup: ((event: { kind: 'earthshatter'; x: number; y: number; z: number }) => void) | null = null;
   onImpact: ((event: CombatImpactEvent) => void) | null = null;
   onKO: ((winner: 'p1' | 'p2', loser: 'p1' | 'p2') => void) | null = null;
@@ -123,10 +124,11 @@ export class CombatSystem {
   private readonly swordPosScratch = new Vector3();
   private readonly earthVfx: EarthshatterVfx;
   readonly vfx: CombatVfxPool;
-  private quickSlashCd = 0;
+  private p1QuickSlashCd = 0;
+  private p2QuickSlashCd = 0;
   private p1PowerCd = 0;
   private p2PowerCd = 0;
-  private pendingSlash: { timer: number; groundY: number } | null = null;
+  private readonly pendingSlashes: { owner: 'p1' | 'p2'; timer: number; groundY: number }[] = [];
 
   constructor() {
     this.group.name = 'combat_fx';
@@ -149,14 +151,99 @@ export class CombatSystem {
     this.vfx.spawnSlash(rig.root.position.x, groundY + 1.12, rig.root.position.z, rig.locomotion.facingAngle, colorA, color, scale);
   }
 
-  /** Fast melee sword slash with wind-up -> exact contact-frame damage. */
-  triggerQuickSlash(p1: CharacterRig, _p2: CharacterRig, groundY: number): boolean {
-    if (this.quickSlashCd > 0 || this.p1.guarding || this.koWinner) return false;
-    this.quickSlashCd = 0.68;
-    p1.triggerMove('light');
+  /** Fast melee sword slash with wind-up -> exact contact-frame damage (supports both slots). */
+  triggerQuickSlash(attacker: CharacterRig, _target: CharacterRig, groundY: number, owner: 'p1' | 'p2' = 'p1'): boolean {
+    const stats = owner === 'p1' ? this.p1 : this.p2;
+    const cd = owner === 'p1' ? this.p1QuickSlashCd : this.p2QuickSlashCd;
+    if (cd > 0 || stats.guarding || this.koWinner) return false;
+    if (owner === 'p1') this.p1QuickSlashCd = 0.68;
+    else this.p2QuickSlashCd = 0.68;
+    attacker.triggerMove('light');
     // Delay hit & arc VFX to match the fast strike contact frame of the shaped slash clip!
-    this.pendingSlash = { timer: 0.24, groundY };
-    this.setBanner(this.p1, 'SLASH');
+    this.pendingSlashes.push({ owner, timer: 0.24, groundY });
+    this.setBanner(stats, 'SLASH');
+    return true;
+  }
+
+  /** Generic Crimson Bolt usable by EITHER p1 or p2 when their archetype is 'brute'! */
+  triggerCrimsonBoltFor(owner: 'p1' | 'p2', attacker: CharacterRig, target: CharacterRig): boolean {
+    const stats = owner === 'p1' ? this.p1 : this.p2;
+    if (stats.boltCd > 0 || this.koWinner) return false;
+    stats.boltCd = COMBAT_TIMINGS.crimsonBoltCooldown;
+    attacker.triggerMove('cast_bolt');
+    const dx = target.root.position.x - attacker.root.position.x;
+    const dz = target.root.position.z - attacker.root.position.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const dirX = dx / len;
+    const dirZ = dz / len;
+    attacker.locomotion.facingAngle = Math.atan2(dirX, dirZ);
+
+    const mat = new MeshBasicMaterial({ color: '#ff3355', transparent: true, opacity: 0.98 });
+    const tmat = new MeshBasicMaterial({ color: '#ff758f', transparent: true, opacity: 0.6, blending: AdditiveBlending, depthWrite: false });
+    const mesh = new Mesh(this.boltGeo, mat);
+    mesh.scale.set(0.8, 0.8, 1.75);
+    const trail = new Mesh(this.trailGeo, tmat);
+    const sx = attacker.root.position.x + dirX * 0.8;
+    const sz = attacker.root.position.z + dirZ * 0.8;
+    const sy = attacker.root.position.y + 1.45;
+    mesh.position.set(sx, sy, sz);
+    mesh.rotation.y = Math.atan2(dirX, dirZ);
+    trail.position.set(sx - dirX * 0.35, sy, sz - dirZ * 0.35);
+    this.vfx.spawnRing(sx, sy, sz, '#ffd0d9', '#ff1f4b', 0.25, 1.35, 0.34, 0.88, Math.atan2(dirX, dirZ));
+    this.vfx.spawnShards(sx, sy, sz, '#ff4d6d', '#c80f32', 6, 0.55, attacker.root.position.y);
+    this.group.add(mesh, trail);
+
+    this.projectiles.push({
+      owner,
+      mesh,
+      trail,
+      x: sx,
+      y: sy,
+      z: sz,
+      vx: dirX * 8.6,
+      vz: dirZ * 8.6,
+      life: 2.6,
+      damage: COMBAT_TIMINGS.crimsonBoltDamage,
+      deflected: false,
+    });
+    this.setBanner(stats, 'CRIMSON BOLT');
+    return true;
+  }
+
+  /** Generic Telekinetic Pulse usable by EITHER p1 or p2 when their archetype is 'brute'! */
+  triggerPulseFor(owner: 'p1' | 'p2', attacker: CharacterRig, groundY: number): boolean {
+    const stats = owner === 'p1' ? this.p1 : this.p2;
+    if (stats.pulseCd > 0 || this.koWinner) return false;
+    stats.pulseCd = COMBAT_TIMINGS.pulseCooldown;
+    attacker.triggerMove('pulse');
+
+    const radius = COMBAT_TIMINGS.pulseRadius;
+    const mat = new MeshBasicMaterial({
+      color: '#cc143c',
+      transparent: true,
+      opacity: 0.62,
+      side: DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new Mesh(this.ringGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(attacker.root.position.x, groundY + 0.06, attacker.root.position.z);
+    mesh.scale.setScalar(radius);
+    this.group.add(mesh);
+    this.telegraphs.push({
+      kind: 'pulse',
+      owner,
+      mesh,
+      mat,
+      x: attacker.root.position.x,
+      z: attacker.root.position.z,
+      y: groundY,
+      radius,
+      elapsed: 0,
+      windup: COMBAT_TIMINGS.pulseWindup,
+      triggered: false,
+    });
+    this.setBanner(stats, 'CRIMSON PULSE');
     return true;
   }
 
@@ -183,10 +270,11 @@ export class CombatSystem {
     Object.assign(this.p1, this.makeStats());
     Object.assign(this.p2, this.makeStats());
     this.koWinner = null;
-    this.quickSlashCd = 0;
+    this.p1QuickSlashCd = 0;
+    this.p2QuickSlashCd = 0;
     this.p1PowerCd = 0;
     this.p2PowerCd = 0;
-    this.pendingSlash = null;
+    this.pendingSlashes.length = 0;
     this.flashLight.intensity = 0;
     this.earthVfx.reset();
     this.vfx.reset();
@@ -228,12 +316,14 @@ export class CombatSystem {
     this.vfx.spawnMandala(x, y, z, facingAngle, '#fff4cc', '#e5a42c', radius, 0.85);
   }
 
-  /** Trigger Earthshatter (Paladin) or Doctor Strange / Steel Magic Mandala Volley (Silva Stone)! */
-  triggerEarthshatter(rig: CharacterRig, groundY: number): boolean {
-    if (this.p1.earthshatterCd > 0 || this.p1.guarding) return false;
-    this.p1.earthshatterCd = COMBAT_TIMINGS.earthshatterCooldown;
+  /** Trigger Earthshatter (Paladin) or Ankh Mandala Volley (Silva Stone) for either slot. */
+  triggerEarthshatter(rig: CharacterRig, groundY: number, owner: 'p1' | 'p2' = 'p1'): boolean {
+    const stats = owner === 'p1' ? this.p1 : this.p2;
+    const arch = owner === 'p1' ? this.p1Archetype : this.p2Archetype;
+    if (stats.earthshatterCd > 0 || stats.guarding) return false;
+    stats.earthshatterCd = COMBAT_TIMINGS.earthshatterCooldown;
 
-    if (this.p1Archetype === 'silva') {
+    if (arch === 'silva') {
       rig.triggerMove('cast_bolt');
       const ang = rig.locomotion.facingAngle;
       const fx = Math.sin(ang);
@@ -253,7 +343,7 @@ export class CombatSystem {
       trail.position.copy(mesh.position);
       this.group.add(mesh, trail);
       this.projectiles.push({
-        owner: 'p1',
+        owner,
         mesh,
         trail,
         x: mx,
@@ -265,7 +355,7 @@ export class CombatSystem {
         life: 2.2,
         deflected: false,
       });
-      this.setBanner(this.p1, 'ANKH MANDALA!');
+      this.setBanner(stats, 'ANKH MANDALA!');
       return true;
     }
 
@@ -283,7 +373,7 @@ export class CombatSystem {
     dummyMesh.visible = false;
     this.telegraphs.push({
       kind: 'earthshatter',
-      owner: 'p1',
+      owner,
       mesh: dummyMesh,
       mat: dummyMat,
       x: fx,
@@ -295,17 +385,18 @@ export class CombatSystem {
       triggered: false,
     });
     this.onWindup?.({ kind: 'earthshatter', x: this.swordPosScratch.x, y: this.swordPosScratch.y, z: this.swordPosScratch.z });
-    this.setBanner(this.p1, 'EARTHSHATTER');
+    this.setBanner(stats, 'EARTHSHATTER');
     return true;
   }
 
-  /** Toggle Sword Guard for P1 (0.15s perfect-guard window on raise). */
-  setGuard(active: boolean): void {
-    if (active && !this.p1.guarding && this.p1.stamina > 8) {
-      this.p1.guarding = true;
-      this.p1.perfectGuardTimer = COMBAT_TIMINGS.perfectGuardWindow;
+  /** Toggle Sword Guard for either slot (0.15s perfect-guard window on raise). */
+  setGuard(active: boolean, owner: 'p1' | 'p2' = 'p1'): void {
+    const stats = owner === 'p1' ? this.p1 : this.p2;
+    if (active && !stats.guarding && stats.stamina > 8) {
+      stats.guarding = true;
+      stats.perfectGuardTimer = COMBAT_TIMINGS.perfectGuardWindow;
     } else if (!active) {
-      this.p1.guarding = false;
+      stats.guarding = false;
     }
   }
 
@@ -397,54 +488,45 @@ export class CombatSystem {
    */
   triggerPowerBurst(owner: 'p1' | 'p2', attackerRig: CharacterRig, targetRig: CharacterRig, groundY: number): boolean {
     if (this.koWinner) return false;
-    if (owner === 'p1') {
-      if (this.p1PowerCd > 0) return false;
-      this.p1PowerCd = 4.5;
-      const isSilva = this.p1Archetype === 'silva';
-      const colB = isSilva ? '#ffd06b' : '#5ec8ff';
-      const radius = 4.6;
-      attackerRig.triggerMove('power');
-      this.vfx.spawnRing(attackerRig.root.position.x, groundY + 0.08, attackerRig.root.position.z, '#ffffff', colB, 0.5, radius, 0.68, 0.94);
-      if (isSilva) {
-        this.vfx.spawnMandala(attackerRig.root.position.x, groundY + 1.25, attackerRig.root.position.z, attackerRig.locomotion.facingAngle, '#fff4cc', '#ffd06b', 1.9, 0.95);
-        this.vfx.spawnShards(attackerRig.root.position.x, groundY + 0.9, attackerRig.root.position.z, '#fff4cc', '#ffd06b', 12, 0.95, groundY);
-      } else {
-        this.vfx.spawnShards(attackerRig.root.position.x, groundY + 0.9, attackerRig.root.position.z, '#dff8ff', '#5ec8ff', 10, 0.9, groundY);
-      }
-      this.flareLight(attackerRig.root.position.x, groundY + 1.0, attackerRig.root.position.z, colB, 28);
-      this.onImpact?.({ kind: 'aegis', x: attackerRig.root.position.x, y: groundY + 1.0, z: attackerRig.root.position.z });
-      const dx = targetRig.root.position.x - attackerRig.root.position.x;
-      const dz = targetRig.root.position.z - attackerRig.root.position.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist <= radius) {
-        const nx = dist > 0.01 ? dx / dist : 1;
-        const nz = dist > 0.01 ? dz / dist : 0;
-        targetRig.applyKnockback(nx * 8.5, nz * 8.5);
-        this.applyDamage(this.p2, 14, isSilva ? '-14 AEGIS' : '-14 SURGE', targetRig, attackerRig, 'p2', 'p1');
-      }
-      this.setBanner(this.p1, isSilva ? 'AEGIS BURST!' : 'FROST SURGE!');
-      return true;
-    }
-
-    if (this.p2PowerCd > 0) return false;
-    this.p2PowerCd = 4.5;
-    const radius = 4.8;
+    const attackerArch = owner === 'p1' ? this.p1Archetype : this.p2Archetype;
+    const targetId = owner === 'p1' ? 'p2' : 'p1';
+    const targetStats = owner === 'p1' ? this.p2 : this.p1;
+    const attackerStats = owner === 'p1' ? this.p1 : this.p2;
+    if (owner === 'p1' ? this.p1PowerCd > 0 : this.p2PowerCd > 0) return false;
+    if (owner === 'p1') this.p1PowerCd = 4.5;
+    else this.p2PowerCd = 4.5;
+    const radius = attackerArch === 'brute' ? 4.8 : 4.6;
+    const isSilva = attackerArch === 'silva';
+    const colB = attackerArch === 'brute' ? '#ff2255' : isSilva ? '#ffd06b' : '#5ec8ff';
+    const colA = attackerArch === 'brute' ? '#ffd0d9' : '#ffffff';
     attackerRig.triggerMove('power');
-    this.vfx.spawnRing(attackerRig.root.position.x, groundY + 0.08, attackerRig.root.position.z, '#ffd0d9', '#ff2255', 0.5, radius, 0.68, 0.95);
-    this.vfx.spawnRing(attackerRig.root.position.x, groundY + 0.16, attackerRig.root.position.z, '#ffffff', '#ff2255', 0.35, radius * 0.72, 0.48, 0.88);
-    this.vfx.spawnShards(attackerRig.root.position.x, groundY + 0.8, attackerRig.root.position.z, '#ff4d6d', '#cc1138', 12, 1.05, groundY);
-    this.flareLight(attackerRig.root.position.x, groundY + 1.1, attackerRig.root.position.z, '#ff2255', 30);
-    this.onImpact?.({ kind: 'roar', x: attackerRig.root.position.x, y: groundY + 1.0, z: attackerRig.root.position.z });
+    this.vfx.spawnRing(attackerRig.root.position.x, groundY + 0.08, attackerRig.root.position.z, colA, colB, 0.5, radius, 0.68, 0.95);
+    if (isSilva) {
+      this.vfx.spawnMandala(attackerRig.root.position.x, groundY + 1.25, attackerRig.root.position.z, attackerRig.locomotion.facingAngle, '#fff4cc', '#ffd06b', 1.9, 0.95);
+    } else if (attackerArch === 'brute') {
+      this.vfx.spawnRing(attackerRig.root.position.x, groundY + 0.16, attackerRig.root.position.z, '#ffffff', '#ff2255', 0.35, radius * 0.72, 0.48, 0.88);
+    }
+    this.vfx.spawnShards(attackerRig.root.position.x, groundY + 0.8, attackerRig.root.position.z, colA, colB, 12, 1.05, groundY);
+    this.flareLight(attackerRig.root.position.x, groundY + 1.1, attackerRig.root.position.z, colB, 30);
+    this.onImpact?.({ kind: attackerArch === 'brute' ? 'roar' : 'aegis', x: attackerRig.root.position.x, y: groundY + 1.0, z: attackerRig.root.position.z });
     const dx = targetRig.root.position.x - attackerRig.root.position.x;
     const dz = targetRig.root.position.z - attackerRig.root.position.z;
     const dist = Math.hypot(dx, dz);
     if (dist <= radius) {
       const nx = dist > 0.01 ? dx / dist : 1;
       const nz = dist > 0.01 ? dz / dist : 0;
-      targetRig.applyKnockback(nx * 9.5, nz * 9.5);
-      this.applyDamage(this.p1, 14, '-14 ROAR!', targetRig, attackerRig, 'p1', 'p2');
+      targetRig.applyKnockback(nx * 9.0, nz * 9.0);
+      this.applyDamage(
+        targetStats,
+        14,
+        attackerArch === 'brute' ? '-14 ROAR!' : isSilva ? '-14 AEGIS' : '-14 SURGE',
+        targetRig,
+        attackerRig,
+        targetId,
+        owner,
+      );
     }
-    this.setBanner(this.p2, 'WAR ROAR!');
+    this.setBanner(attackerStats, attackerArch === 'brute' ? 'WAR ROAR!' : isSilva ? 'AEGIS BURST!' : 'FROST SURGE!');
     return true;
   }
 
@@ -492,43 +574,52 @@ export class CombatSystem {
 
   update(delta: number, p1Rig: CharacterRig, p2Rig: CharacterRig): void {
     const dt = Math.min(delta, 0.1);
-    this.earthVfx.update(dt, p1Rig.sockets.handR);
+    const earthTelegraph = this.telegraphs.find((t) => t.kind === 'earthshatter');
+    const earthHand = (earthTelegraph?.owner === 'p2' ? p2Rig : p1Rig).sockets.handR;
+    this.earthVfx.update(dt, earthHand);
     this.vfx.update(dt);
-    this.quickSlashCd = Math.max(0, this.quickSlashCd - dt);
+    this.p1QuickSlashCd = Math.max(0, this.p1QuickSlashCd - dt);
+    this.p2QuickSlashCd = Math.max(0, this.p2QuickSlashCd - dt);
     this.p1PowerCd = Math.max(0, this.p1PowerCd - dt);
     this.p2PowerCd = Math.max(0, this.p2PowerCd - dt);
-    if (this.pendingSlash) {
-      this.pendingSlash.timer -= dt;
-      if (this.pendingSlash.timer <= 0) {
-        const { groundY } = this.pendingSlash;
-        this.pendingSlash = null;
+    for (let i = this.pendingSlashes.length - 1; i >= 0; i -= 1) {
+      const ps = this.pendingSlashes[i]!;
+      ps.timer -= dt;
+      if (ps.timer <= 0) {
+        const { owner, groundY } = ps;
+        this.pendingSlashes.splice(i, 1);
         if (!this.koWinner) {
-          if (this.p1Archetype === 'silva') {
+          const atkRig = owner === 'p1' ? p1Rig : p2Rig;
+          const defRig = owner === 'p1' ? p2Rig : p1Rig;
+          const defStats = owner === 'p1' ? this.p2 : this.p1;
+          const defId = owner === 'p1' ? 'p2' : 'p1';
+          const atkArch = owner === 'p1' ? this.p1Archetype : this.p2Archetype;
+          if (atkArch === 'silva') {
             // Distinct Dr. Fate / Steel Magic dual crescent + mini golden Mandala + gold/cyan shards!
-            this.vfx.spawnSlash(p1Rig.root.position.x, groundY + 1.12, p1Rig.root.position.z, p1Rig.locomotion.facingAngle, '#fff4cc', '#ffd06b', 1.32, 0.18);
-            this.vfx.spawnSlash(p1Rig.root.position.x, groundY + 1.24, p1Rig.root.position.z, p1Rig.locomotion.facingAngle, '#e8fbff', '#5eeaff', 1.05, -0.2);
+            this.vfx.spawnSlash(atkRig.root.position.x, groundY + 1.12, atkRig.root.position.z, atkRig.locomotion.facingAngle, '#fff4cc', '#ffd06b', 1.32, 0.18);
+            this.vfx.spawnSlash(atkRig.root.position.x, groundY + 1.24, atkRig.root.position.z, atkRig.locomotion.facingAngle, '#e8fbff', '#5eeaff', 1.05, -0.2);
             this.spawnFateMandala(
-              p1Rig.root.position.x + Math.sin(p1Rig.locomotion.facingAngle) * 1.45,
+              atkRig.root.position.x + Math.sin(atkRig.locomotion.facingAngle) * 1.45,
               groundY + 1.15,
-              p1Rig.root.position.z + Math.cos(p1Rig.locomotion.facingAngle) * 1.45,
-              p1Rig.locomotion.facingAngle,
+              atkRig.root.position.z + Math.cos(atkRig.locomotion.facingAngle) * 1.45,
+              atkRig.locomotion.facingAngle,
               0.82,
             );
           } else {
-            this.spawnSlashArc(p1Rig, groundY, '#5ec8ff', 1.22);
+            this.spawnSlashArc(atkRig, groundY, '#5ec8ff', 1.22);
           }
-          const dx = p2Rig.root.position.x - p1Rig.root.position.x;
-          const dz = p2Rig.root.position.z - p1Rig.root.position.z;
+          const dx = defRig.root.position.x - atkRig.root.position.x;
+          const dz = defRig.root.position.z - atkRig.root.position.z;
           const dist = Math.hypot(dx, dz);
           if (dist <= 3.7) {
-            const nx = dist > 0.01 ? dx / dist : Math.sin(p1Rig.locomotion.facingAngle);
-            const nz = dist > 0.01 ? dz / dist : Math.cos(p1Rig.locomotion.facingAngle);
-            p2Rig.applyKnockback(nx * 4.8, nz * 4.8);
-            this.applyDamage(this.p2, 12, '-12 SLASH', p2Rig, p1Rig, 'p2', 'p1');
-            const hitColor = this.p1Archetype === 'silva' ? '#ffd06b' : '#7beeff';
-            this.vfx.spawnShards(p2Rig.root.position.x, groundY + 1.0, p2Rig.root.position.z, '#ffffff', hitColor, 10, 0.9, groundY);
-            this.flareLight(p2Rig.root.position.x, groundY + 0.9, p2Rig.root.position.z, hitColor, 18);
-            this.onImpact?.({ kind: 'slash', x: p2Rig.root.position.x, y: groundY + 1.0, z: p2Rig.root.position.z });
+            const nx = dist > 0.01 ? dx / dist : Math.sin(atkRig.locomotion.facingAngle);
+            const nz = dist > 0.01 ? dz / dist : Math.cos(atkRig.locomotion.facingAngle);
+            defRig.applyKnockback(nx * 4.8, nz * 4.8);
+            this.applyDamage(defStats, 12, '-12 SLASH', defRig, atkRig, defId, owner);
+            const hitColor = atkArch === 'silva' ? '#ffd06b' : '#7beeff';
+            this.vfx.spawnShards(defRig.root.position.x, groundY + 1.0, defRig.root.position.z, '#ffffff', hitColor, 10, 0.9, groundY);
+            this.flareLight(defRig.root.position.x, groundY + 0.9, defRig.root.position.z, hitColor, 18);
+            this.onImpact?.({ kind: 'slash', x: defRig.root.position.x, y: groundY + 1.0, z: defRig.root.position.z });
           }
         }
       }
@@ -570,7 +661,8 @@ export class CombatSystem {
         t.innerMat.opacity = 0.14 + p * 0.42;
       }
       if (t.swordAura && t.swordAuraMat) {
-        p1Rig.sockets.handR.getWorldPosition(this.swordPosScratch);
+        const auraRig = t.owner === 'p1' ? p1Rig : p2Rig;
+        auraRig.sockets.handR.getWorldPosition(this.swordPosScratch);
         t.swordAura.position.copy(this.swordPosScratch);
         t.swordAura.rotation.y += dt * (4 + p * 10);
         t.swordAura.rotation.x += dt * 3;
@@ -580,20 +672,27 @@ export class CombatSystem {
       if (t.elapsed >= t.windup && !t.triggered) {
         t.triggered = true;
         if (t.kind === 'earthshatter') {
-          this.earthVfx.triggerImpact(t.x, t.y, t.z, p1Rig.locomotion.facingAngle, t.radius);
+          const atkRig = t.owner === 'p1' ? p1Rig : p2Rig;
+          const defRig = t.owner === 'p1' ? p2Rig : p1Rig;
+          const defStats = t.owner === 'p1' ? this.p2 : this.p1;
+          const defId = t.owner === 'p1' ? 'p2' : 'p1';
+          this.earthVfx.triggerImpact(t.x, t.y, t.z, atkRig.locomotion.facingAngle, t.radius);
           this.flareLight(t.x, t.y, t.z, '#dff8ff', 44);
           this.onImpact?.({ kind: 'earthshatter', x: t.x, y: t.y + 0.1, z: t.z });
-          const dx = p2Rig.root.position.x - t.x;
-          const dz = p2Rig.root.position.z - t.z;
+          const dx = defRig.root.position.x - t.x;
+          const dz = defRig.root.position.z - t.z;
           const dist = Math.hypot(dx, dz);
           if (dist <= t.radius && !this.koWinner) {
             const nx = dist > 0.01 ? dx / dist : 1;
             const nz = dist > 0.01 ? dz / dist : 0;
-            p2Rig.applyKnockback(nx * 6.5, nz * 6.5);
-            this.applyDamage(this.p2, COMBAT_TIMINGS.earthshatterDamage, `-${COMBAT_TIMINGS.earthshatterDamage} SHATTER`, p2Rig, p1Rig, 'p2', 'p1');
+            defRig.applyKnockback(nx * 6.5, nz * 6.5);
+            this.applyDamage(defStats, COMBAT_TIMINGS.earthshatterDamage, `-${COMBAT_TIMINGS.earthshatterDamage} SHATTER`, defRig, atkRig, defId, t.owner);
           }
         } else {
-          // Brute Telekinetic Pulse: dual GLSL shockwaves + erupting crimson spires + flying shards!
+          const atkRig = t.owner === 'p1' ? p1Rig : p2Rig;
+          const defRig = t.owner === 'p1' ? p2Rig : p1Rig;
+          const defStats = t.owner === 'p1' ? this.p2 : this.p1;
+          const defId = t.owner === 'p1' ? 'p2' : 'p1';
           this.spawnShockwave(t.x, t.y, t.z, '#ff2b55', t.radius * 1.25);
           this.spawnShockwave(t.x, t.y + 0.05, t.z, '#ff8aa3', t.radius * 1.65);
           this.spawnShockwave(t.x, t.y + 0.12, t.z, '#d9123a', t.radius * 2.05);
@@ -601,15 +700,15 @@ export class CombatSystem {
           this.vfx.spawnShards(t.x, t.y + 0.35, t.z, '#ff4d6d', '#aa0e2e', 16, 1.25, t.y);
           this.flareLight(t.x, t.y, t.z, '#ff2255', 32);
           this.onImpact?.({ kind: 'pulse', x: t.x, y: t.y + 0.25, z: t.z });
-          const dx = p1Rig.root.position.x - t.x;
-          const dz = p1Rig.root.position.z - t.z;
+          const dx = defRig.root.position.x - t.x;
+          const dz = defRig.root.position.z - t.z;
           const dist = Math.hypot(dx, dz);
           if (dist <= t.radius && !this.koWinner) {
-            const dmg = this.p1.guarding ? COMBAT_TIMINGS.pulseGuardedDamage : COMBAT_TIMINGS.pulseDamage;
+            const dmg = defStats.guarding ? COMBAT_TIMINGS.pulseGuardedDamage : COMBAT_TIMINGS.pulseDamage;
             const nx = dist > 0.01 ? dx / dist : 1;
             const nz = dist > 0.01 ? dz / dist : 0;
-            p1Rig.applyKnockback(nx * 8.0, nz * 8.0);
-            this.applyDamage(this.p1, dmg, this.p1.guarding ? `BLOCKED -${dmg}` : `-${dmg} PULSE`, p1Rig, p2Rig, 'p1', 'p2');
+            defRig.applyKnockback(nx * 8.0, nz * 8.0);
+            this.applyDamage(defStats, dmg, defStats.guarding ? `BLOCKED -${dmg}` : `-${dmg} PULSE`, defRig, atkRig, defId, t.owner);
           }
         }
         this.group.remove(t.mesh);
@@ -689,16 +788,23 @@ export class CombatSystem {
       pr.mesh.position.set(pr.x, pr.y, pr.z);
       pr.trail.position.set(pr.x - pr.vx * 0.045, pr.y, pr.z - pr.vz * 0.045);
 
-      const targetRig = pr.owner === 'p2' ? p1Rig : p2Rig;
-      const targetStats = pr.owner === 'p2' ? this.p1 : this.p2;
+      const targetId: 'p1' | 'p2' = pr.owner === 'p2' ? 'p1' : 'p2';
+      const attackerId: 'p1' | 'p2' = pr.owner;
+      const atkRig = attackerId === 'p1' ? p1Rig : p2Rig;
+      const targetRig = targetId === 'p1' ? p1Rig : p2Rig;
+      const targetStats = targetId === 'p1' ? this.p1 : this.p2;
+      const defenderArch = targetId === 'p1' ? this.p1Archetype : this.p2Archetype;
+      const attackerArch = attackerId === 'p1' ? this.p1Archetype : this.p2Archetype;
       const dist = Math.hypot(targetRig.root.position.x - pr.x, targetRig.root.position.z - pr.z);
       let remove = pr.life <= 0;
 
       if (dist < 0.88) {
+        const boltColA = attackerArch === 'silva' ? '#fff4cc' : '#ffd0d9';
+        const boltColB = attackerArch === 'silva' ? '#ffd06b' : '#ff2255';
         if (targetStats.dodgeIFrameTimer > 0) {
           this.setBanner(targetStats, 'DODGED!');
-        } else if (pr.owner === 'p2' && targetStats.guarding) {
-          // Check front-facing angle for Sword Guard
+        } else if (defenderArch !== 'brute' && targetStats.guarding) {
+          // Check front-facing angle for Sword Guard (works symmetrically for BOTH p1 and p2!)
           forward.set(Math.sin(targetRig.locomotion.facingAngle), 0, Math.cos(targetRig.locomotion.facingAngle));
           const incX = -pr.vx;
           const incZ = -pr.vz;
@@ -707,8 +813,8 @@ export class CombatSystem {
           if (dot > 0.2) {
             targetStats.blockFlashTimer = 0.25;
             if (targetStats.perfectGuardTimer > 0) {
-              // Perfect parry DEFLECTS the bolt back at P2 with spinning barrier mandala!
-              pr.owner = 'p1';
+              // Perfect parry DEFLECTS the bolt back at the attacker with spinning barrier mandala!
+              pr.owner = targetId;
               pr.deflected = true;
               pr.vx = -pr.vx * 1.25;
               pr.vz = -pr.vz * 1.25;
@@ -719,8 +825,8 @@ export class CombatSystem {
                 pr.y,
                 pr.z,
                 targetRig.locomotion.facingAngle,
-                this.p1Archetype === 'silva' ? '#fff4cc' : '#ffffff',
-                this.p1Archetype === 'silva' ? '#ffd06b' : '#5ec8ff',
+                defenderArch === 'silva' ? '#fff4cc' : '#ffffff',
+                defenderArch === 'silva' ? '#ffd06b' : '#5ec8ff',
                 1.15,
                 0.52,
               );
@@ -736,20 +842,15 @@ export class CombatSystem {
               remove = true;
             }
           } else {
-            this.vfx.spawnRing(pr.x, pr.y, pr.z, '#ffd0d9', '#ff2255', 0.3, 1.6, 0.38, 0.9);
-            this.vfx.spawnShards(pr.x, pr.y, pr.z, '#ff4d6d', '#aa0e2e', 10, 0.9, targetRig.root.position.y);
-            this.applyDamage(targetStats, pr.damage, `-${pr.damage} BOLT`, targetRig, p2Rig, 'p1', 'p2');
+            this.vfx.spawnRing(pr.x, pr.y, pr.z, boltColA, boltColB, 0.3, 1.6, 0.38, 0.9);
+            this.vfx.spawnShards(pr.x, pr.y, pr.z, boltColA, boltColB, 10, 0.9, targetRig.root.position.y);
+            this.applyDamage(targetStats, pr.damage, `-${pr.damage} BOLT`, targetRig, atkRig, targetId, attackerId);
             this.onImpact?.({ kind: 'bolt', x: pr.x, y: pr.y, z: pr.z });
             remove = true;
           }
         } else {
-          const targetId = pr.owner === 'p1' ? 'p2' : 'p1';
-          const attackerId = pr.owner;
-          const atkRig = attackerId === 'p1' ? p1Rig : p2Rig;
-          const colA = pr.owner === 'p1' ? '#fff4cc' : '#ffd0d9';
-          const colB = pr.owner === 'p1' ? '#ffd06b' : '#ff2255';
-          this.vfx.spawnRing(pr.x, pr.y, pr.z, colA, colB, 0.35, 1.85, 0.42, 0.94);
-          this.vfx.spawnShards(pr.x, pr.y, pr.z, colA, colB, 12, 1.0, targetRig.root.position.y);
+          this.vfx.spawnRing(pr.x, pr.y, pr.z, boltColA, boltColB, 0.35, 1.85, 0.42, 0.94);
+          this.vfx.spawnShards(pr.x, pr.y, pr.z, boltColA, boltColB, 12, 1.0, targetRig.root.position.y);
           this.applyDamage(targetStats, pr.damage, pr.deflected ? '-14 DEFLECT HIT' : `-${pr.damage} BOLT`, targetRig, atkRig, targetId, attackerId);
           this.onImpact?.({ kind: 'bolt', x: pr.x, y: pr.y, z: pr.z });
           remove = true;
