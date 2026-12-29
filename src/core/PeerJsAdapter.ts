@@ -1,5 +1,11 @@
 import Peer, { type DataConnection } from 'peerjs';
 import type { GameNetworkAdapter, NetworkRole } from './GameNetworkAdapter';
+import {
+  buildRtcConfig,
+  hasTurnServer,
+  isForceRelayEnabled,
+  readSavedTurnConfig,
+} from './iceConfig';
 import { sanitizeCommand, type PlayerInputCommand } from './InputCommand';
 import type { MatchSimSnapshot } from './SimulationState';
 
@@ -27,65 +33,19 @@ type NetMessage =
 
 const ROOM_PREFIX = 'frostspire-arena-';
 const QUICKMATCH_ID = 'frostspire-quickmatch-slot-1';
-
-const TURN_STORAGE_KEY = 'frostspire.turn.v1';
-
-interface SavedTurnConfig {
-  readonly urls: string | string[];
-  readonly username: string;
-  readonly credential: string;
-}
-
-function buildIceServers(): RTCIceServer[] {
-  const servers: RTCIceServer[] = [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' },
-    { urls: 'stun:stun3.l.google.com:19302' },
-    { urls: 'stun:stun4.l.google.com:19302' },
-    { urls: 'stun:stun.cloudflare.com:3478' },
-  ];
-
-  // Optional authenticated TURN relay via env vars (recommended for Airtel/Jio CGNAT & 4G/5G):
-  const envUrl = import.meta.env.VITE_TURN_URL as string | undefined;
-  const envUser = import.meta.env.VITE_TURN_USERNAME as string | undefined;
-  const envCred = import.meta.env.VITE_TURN_CREDENTIAL as string | undefined;
-  if (envUrl && envUser && envCred) {
-    servers.push({
-      urls: envUrl.split(',').map((u) => u.trim()).filter(Boolean),
-      username: envUser,
-      credential: envCred,
-    });
-    return servers;
-  }
-
-  // Optional per-device override in localStorage (`frostspire.turn.v1`) for quick testing without rebuilding.
-  try {
-    const raw = window.localStorage?.getItem(TURN_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<SavedTurnConfig>;
-      if (parsed.urls && parsed.username && parsed.credential) {
-        servers.push({
-          urls: parsed.urls,
-          username: parsed.username,
-          credential: parsed.credential,
-        });
-      }
-    }
-  } catch {
-    // ignore malformed localStorage override
-  }
-  return servers;
-}
+const CONNECT_TIMEOUT_MS = 20000;
 
 function makePeerConfig() {
-  return {
-    config: {
-      iceServers: buildIceServers(),
-      iceCandidatePoolSize: 8,
-      iceTransportPolicy: 'all' as RTCIceTransportPolicy,
+  const rtcConfig = buildRtcConfig(
+    {
+      VITE_TURN_URL: import.meta.env.VITE_TURN_URL as string | undefined,
+      VITE_TURN_USERNAME: import.meta.env.VITE_TURN_USERNAME as string | undefined,
+      VITE_TURN_CREDENTIAL: import.meta.env.VITE_TURN_CREDENTIAL as string | undefined,
     },
-  };
+    readSavedTurnConfig(),
+    isForceRelayEnabled(),
+  );
+  return { config: rtcConfig };
 }
 
 /**
@@ -135,7 +95,11 @@ export class PeerJsAdapter implements GameNetworkAdapter {
   private resetLog(label: string): void {
     this.debugStartMs = Date.now();
     this.debugLines.length = 0;
-    this.log(`START ${label} (ua=${/Android|iPhone|iPad/i.test(navigator.userAgent) ? 'mobile' : 'desktop'})`);
+    const cfg = makePeerConfig().config;
+    const turnOn = hasTurnServer(cfg.iceServers ?? []);
+    this.log(
+      `START ${label} (ua=${/Android|iPhone|iPad/i.test(navigator.userAgent) ? 'mobile' : 'desktop'} turn=${turnOn ? 'YES' : 'NO'} policy=${cfg.iceTransportPolicy ?? 'all'})`,
+    );
   }
 
   private log(msg: string): void {
@@ -282,9 +246,9 @@ export class PeerJsAdapter implements GameNetworkAdapter {
         this.connectTimer = window.setTimeout(() => {
           if (!this.conn?.open) {
             this.dispose();
-            this.emitStatus('no-match', 'Found a player, but connection timed out (NAT/firewall). Try same Wi-Fi or Create Room.');
+            this.emitStatus('no-match', 'Connection failed after 20s (NAT/firewall). Tap Retry or try same Wi-Fi.');
           }
-        }, 18000);
+        }, CONNECT_TIMEOUT_MS);
 
         guestPeer.on('open', (id) => {
           this.log(`qm guest peer.open id=${id} -> dial ${QUICKMATCH_ID}`);
@@ -330,10 +294,10 @@ export class PeerJsAdapter implements GameNetworkAdapter {
 
     this.connectTimer = window.setTimeout(() => {
       if (!this.conn?.open) {
-        this.emitStatus('not-found', `Timed out reaching ${clean} (18s). Check code or try same Wi-Fi/hotspot.`);
+        this.emitStatus('not-found', `Connection failed after 20s reaching ${clean}. Tap Retry or check code/TURN.`);
         this.dispose();
       }
-    }, 18000);
+    }, CONNECT_TIMEOUT_MS);
 
     peer.on('open', (id) => {
       const secs = ((Date.now() - this.connectStartMs) / 1000).toFixed(1);
@@ -357,10 +321,52 @@ export class PeerJsAdapter implements GameNetworkAdapter {
 
   private wireConnection(conn: DataConnection): void {
     this.log(`conn.wired peer=${conn.peer} reliable=${String(conn.reliable)}`);
+    // Hard 20s handshake cap on BOTH host and guest so connections never hang indefinitely.
+    if (this._role === 'host') {
+      this.clearTimer();
+      this.connectTimer = window.setTimeout(() => {
+        if (!conn.open) {
+          this.log('host handshake timed out (20s)');
+          this.emitStatus('error', 'Connection failed after 20s. Try Retry or check TURN relay.');
+        }
+      }, CONNECT_TIMEOUT_MS);
+    }
+
+    const reportSelectedPair = (pc: RTCPeerConnection | undefined) => {
+      if (!pc?.getStats) return;
+      void pc
+        .getStats()
+        .then((stats) => {
+          let activePair: Record<string, unknown> | null = null;
+          stats.forEach((s) => {
+            if (s.type === 'candidate-pair' && (s.state === 'succeeded' || s.nominated)) {
+              activePair = s as unknown as Record<string, unknown>;
+            }
+          });
+          if (!activePair) return;
+          const localId = String(activePair['localCandidateId'] ?? '');
+          const remoteId = String(activePair['remoteCandidateId'] ?? '');
+          const local = stats.get(localId) as Record<string, unknown> | undefined;
+          const remote = stats.get(remoteId) as Record<string, unknown> | undefined;
+          const lType = String(local?.['candidateType'] ?? '?');
+          const rType = String(remote?.['candidateType'] ?? '?');
+          const proto = String(local?.['protocol'] ?? activePair['protocol'] ?? '?');
+          const rttSec = Number(activePair['currentRoundTripTime']);
+          const pingText = Number.isFinite(rttSec) ? `${Math.round(rttSec * 1000)}ms` : '?ms';
+          const mode = lType === 'relay' || rType === 'relay' ? 'relay' : 'direct';
+          this.log(`SELECTED PAIR (${mode}): local=${lType} remote=${rType} proto=${proto} ping=${pingText}`);
+          this.emitStatus('connected', `Connected (${mode}) · ${pingText}`);
+        })
+        .catch(() => {});
+    };
+
     conn.on('open', () => {
       this.log('conn.open (DataChannel READY)');
       this.clearTimer();
-      this.emitStatus('connected', 'Connected! Match starting.');
+      const pc = (conn as unknown as { peerConnection?: RTCPeerConnection }).peerConnection;
+      this.emitStatus('connected', 'Connected! Checking route…');
+      reportSelectedPair(pc);
+      window.setTimeout(() => reportSelectedPair(pc), 1200);
     });
 
     // Surface WebRTC ICE state changes & candidate types so network/NAT issues are visible immediately.

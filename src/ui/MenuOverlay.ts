@@ -439,6 +439,9 @@ export class MenuOverlay {
             <div class="room-bar"><i class="room-bar__fill"></i></div>
           </div>
           <div class="room-status" data-room-status>${this.roomStatus || 'Enter your friend’s 5-letter room code.'}</div>
+          <div class="lobby-row" style="margin-top:6px">
+            <button type="button" class="lobby-action-btn" data-room="retry-join">RETRY</button>
+          </div>
           ${this.debugBoxHtml()}
         </div>
       `;
@@ -458,6 +461,7 @@ export class MenuOverlay {
         this.render();
       };
       this.backdrop.querySelector('[data-room="join"]')?.addEventListener('click', doJoin);
+      this.backdrop.querySelector('[data-room="retry-join"]')?.addEventListener('click', doJoin);
       inputEl?.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') doJoin();
       });
