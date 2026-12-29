@@ -38,8 +38,8 @@ export const FIGHTERS: Fighter[] = [
     accent: '#ff5366',
     bio: 'A relentless striker who dominates distance with crimson waves.',
     abilities: [
-      { name: 'Crimson Bolt', key: 'J / LMB', text: 'Fires a fast crimson projectile toward the rival.' },
-      { name: 'Telekinetic Pulse', key: 'K / SP', text: 'Radial burst that blasts opponents backward.' },
+      { name: 'Crimson Bolt', key: 'F / J / LMB', text: 'Fires a fast crimson projectile toward the rival.' },
+      { name: 'Telekinetic Pulse', key: 'G / K / SP', text: 'Radial burst that blasts opponents backward.' },
     ],
   },
 ];

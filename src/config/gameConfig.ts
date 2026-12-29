@@ -98,7 +98,7 @@ export const GAME_CHARACTERS: Readonly<Record<PlayerId, CharacterConfig>> = {
       right: ['KeyD'],
       run: ['ShiftLeft'],
       roll: ['Space'],
-      slide: ['KeyC'],
+      slide: [],
       light: ['KeyF'],
       heavy: ['KeyG'],
       guard: ['KeyG'],

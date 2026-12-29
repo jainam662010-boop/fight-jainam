@@ -1109,7 +1109,21 @@ export class ArenaApp {
         // Guest predicts local P2 movement at fixed 60 Hz, sends numbered inputs,
         // and reconciles authoritative host snapshots smoothly (opponent interpolated 100 ms behind).
         this.simClock.advance(simDt, (fixedDt) => {
-          const localCmd = this.input.sample('p1');
+          const primary = this.input.sample('p1');
+          const alt = this.input.sample('p2');
+          // Online guest (Brute): allow BOTH primary (WASD/F/G/LMB) AND Brute's own keys (J/K/Arrows)!
+          const localCmd: PlayerInputCommand = {
+            ...primary,
+            moveX: primary.moveX !== 0 || primary.moveZ !== 0 ? primary.moveX : alt.moveX,
+            moveZ: primary.moveX !== 0 || primary.moveZ !== 0 ? primary.moveZ : alt.moveZ,
+            run: primary.run || alt.run,
+            light: primary.light || alt.light,
+            heavy: primary.heavy || alt.heavy,
+            roll: primary.roll || alt.roll,
+            slide: primary.slide || alt.slide,
+            power: primary.power || alt.power,
+            spin: primary.spin || alt.spin,
+          };
           this.stageChars.predictGuestStep(localCmd, fixedDt);
           this.guestSendAccum += fixedDt;
           const hasAction =
@@ -1146,9 +1160,22 @@ export class ArenaApp {
               spin: false,
             };
           } else if (this.localPlayer === 'p2') {
-            // Local play as Brute (p2): WASD/mouse/touch drive Brute directly!
-            p2Cmd = this.input.sample('p1');
-            p1Cmd = this.input.sample('p2');
+            // Local play as Brute (p2): BOTH primary (WASD/F/G/LMB) AND Brute keys (Arrows/J/K) work!
+            const primary = this.input.sample('p1');
+            const alt = this.input.sample('p2');
+            p2Cmd = {
+              ...primary,
+              moveX: primary.moveX !== 0 || primary.moveZ !== 0 ? primary.moveX : alt.moveX,
+              moveZ: primary.moveX !== 0 || primary.moveZ !== 0 ? primary.moveZ : alt.moveZ,
+              run: primary.run || alt.run,
+              light: primary.light || alt.light,
+              heavy: primary.heavy || alt.heavy,
+              roll: primary.roll || alt.roll,
+              slide: primary.slide || alt.slide,
+              power: primary.power || alt.power,
+              spin: primary.spin || alt.spin,
+            };
+            p1Cmd = createEmptyCommand();
           } else {
             p1Cmd = this.input.sample('p1');
             p2Cmd = this.input.sample('p2');
