@@ -16,6 +16,8 @@ export type NetworkStatus =
 type NetMessage =
   | { readonly type: 'input'; readonly cmd: PlayerInputCommand }
   | { readonly type: 'snapshot'; readonly snapshot: MatchSimSnapshot }
+  | { readonly type: 'rematch' }
+  | { readonly type: 'leave' }
   | { readonly type: 'full' }
   | { readonly type: 'bg'; readonly hidden: boolean };
 
@@ -41,6 +43,8 @@ export class PeerJsAdapter implements GameNetworkAdapter {
   private conn: DataConnection | null = null;
   private remoteInputHandler: ((cmd: PlayerInputCommand) => void) | null = null;
   private remoteSnapshotHandler: ((snapshot: MatchSimSnapshot) => void) | null = null;
+  private remoteRematchHandler: (() => void) | null = null;
+  private remoteLeaveHandler: (() => void) | null = null;
   private statusHandler: ((status: NetworkStatus, message: string) => void) | null = null;
   private _role: NetworkRole = 'local';
   private connectTimer: number | null = null;
@@ -186,6 +190,12 @@ export class PeerJsAdapter implements GameNetworkAdapter {
         this.remoteInputHandler?.(sanitizeCommand(msg.cmd));
       } else if (msg.type === 'snapshot' && this._role === 'guest') {
         this.remoteSnapshotHandler?.(msg.snapshot);
+      } else if (msg.type === 'rematch') {
+        this.remoteRematchHandler?.();
+      } else if (msg.type === 'leave') {
+        this.clearTimer();
+        this.remoteLeaveHandler?.();
+        this.emitStatus('disconnected', 'Opponent left the match.');
       } else if (msg.type === 'full') {
         this.clearTimer();
         this.emitStatus('full', 'That room is already full (1v1 only).');
@@ -224,12 +234,28 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     }
   }
 
+  sendRematch(): void {
+    this.send({ type: 'rematch' });
+  }
+
+  sendLeave(): void {
+    this.send({ type: 'leave' });
+  }
+
   onRemoteInput(handler: (cmd: PlayerInputCommand) => void): void {
     this.remoteInputHandler = handler;
   }
 
   onRemoteSnapshot(handler: (snapshot: MatchSimSnapshot) => void): void {
     this.remoteSnapshotHandler = handler;
+  }
+
+  onRemoteRematch(handler: () => void): void {
+    this.remoteRematchHandler = handler;
+  }
+
+  onRemoteLeave(handler: () => void): void {
+    this.remoteLeaveHandler = handler;
   }
 
   dispose(): void {

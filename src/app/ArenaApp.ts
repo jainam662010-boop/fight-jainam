@@ -71,6 +71,8 @@ export class ArenaApp {
   private readonly network = new PeerJsAdapter();
   private latestRemoteInput: PlayerInputCommand | null = null;
   private latestRemoteSnapshot: MatchSimSnapshot | null = null;
+  private rematchLocalAccepted = false;
+  private rematchRemoteAccepted = false;
   private guestSendAccum = 0;
   private lastStageSnap: CharacterStageSnapshot | null = null;
   private readonly hud: Hud;
@@ -241,7 +243,13 @@ export class ArenaApp {
       onPauseChange: (paused) => {
         this.paused = paused;
       },
-      onRematch: () => this.resetMatch(),
+      onRematch: () => this.requestRematch(),
+      onMainMenu: () => this.returnToMainMenu(),
+      onLeaveRoom: () => {
+        this.network.dispose();
+        this.latestRemoteInput = null;
+        this.latestRemoteSnapshot = null;
+      },
       onCreateRoom: (code) => {
         this.setLocalPlayerSide('p1');
         this.network.host(code);
@@ -259,8 +267,10 @@ export class ArenaApp {
         this.onSkipIntro();
         this.menu.show('hidden');
       } else if (status === 'disconnected') {
-        this.menu.show('room');
+        this.koBanner?.remove();
+        this.koBanner = null;
         this.menu.setRoomStatus(message, false);
+        this.menu.show('disconnect');
       }
     });
     this.network.onRemoteInput((cmd) => {
@@ -268,6 +278,20 @@ export class ArenaApp {
     });
     this.network.onRemoteSnapshot((snapshot) => {
       this.latestRemoteSnapshot = snapshot;
+    });
+    this.network.onRemoteRematch(() => {
+      this.rematchRemoteAccepted = true;
+      if (this.rematchLocalAccepted) {
+        this.resetMatch();
+        this.menu.show('hidden');
+      } else {
+        const status = this.koBanner?.querySelector<HTMLElement>('[data-ko-rematch-status]');
+        if (status) status.textContent = 'Opponent wants a rematch!';
+      }
+    });
+    this.network.onRemoteLeave(() => {
+      this.latestRemoteInput = null;
+      this.latestRemoteSnapshot = null;
     });
     this.touchControls = new TouchControls(elements.hudRoot, {
       onMove: (x, z, run) => {
@@ -457,9 +481,46 @@ export class ArenaApp {
     }
   }
 
+  private requestRematch(): void {
+    if (this.network.role === 'local') {
+      this.resetMatch();
+      return;
+    }
+    this.rematchLocalAccepted = true;
+    this.network.sendRematch();
+    if (this.rematchRemoteAccepted) {
+      this.resetMatch();
+      this.menu.show('hidden');
+    } else {
+      const status = this.koBanner?.querySelector<HTMLElement>('[data-ko-rematch-status]');
+      if (status) status.textContent = 'Waiting for opponent to accept…';
+    }
+  }
+
+  private returnToMainMenu(): void {
+    if (this.network.role !== 'local') {
+      this.network.sendLeave();
+    }
+    this.network.dispose();
+    this.latestRemoteInput = null;
+    this.latestRemoteSnapshot = null;
+    this.paused = false;
+    this.resetMatch();
+    this.input.setTouchMove(0, 0);
+    this.input.setTouchGuard(false);
+    this.input.setTouchRun(false);
+  }
+
   private resetMatch(): void {
     this.koWinner = null;
     this.koElapsed = 0;
+    this.impactSlowTimer = 0;
+    this.countdownTimer = 0;
+    this.lastCountdownLabel = '';
+    this.countdownEl?.remove();
+    this.countdownEl = null;
+    this.rematchLocalAccepted = false;
+    this.rematchRemoteAccepted = false;
     this.koBanner?.remove();
     this.koBanner = null;
     this.cineTop.classList.remove('is-active');
@@ -494,15 +555,16 @@ export class ArenaApp {
     const subColor = youWon ? '#ffd06b' : '#ff6b7a';
     div.innerHTML = `
       <div style="font-size:13px;letter-spacing:.26em;color:${subColor};font-weight:800;margin-bottom:6px">${youWon ? 'VICTORY' : 'DEFEAT'}</div>
-      <div style="font-size:32px;font-weight:900;letter-spacing:.08em;margin-bottom:16px">${title}</div>
+      <div style="font-size:32px;font-weight:900;letter-spacing:.08em;margin-bottom:10px">${title}</div>
+      <div data-ko-rematch-status style="font-size:12px;color:#b8d9f8;min-height:18px;margin-bottom:10px"></div>
       <div style="display:flex;gap:10px;justify-content:center">
         <button type="button" data-ko-rematch style="pointer-events:auto;background:linear-gradient(135deg,#ffb347,#ff6a3d);color:#140c06;border:none;border-radius:10px;padding:10px 22px;font-size:13px;font-weight:900;letter-spacing:.12em;cursor:pointer">REMATCH</button>
         <button type="button" data-ko-menu style="pointer-events:auto;background:rgba(20,34,52,0.9);color:#eaf6ff;border:1px solid rgba(180,220,255,0.34);border-radius:10px;padding:10px 18px;font-size:13px;font-weight:800;letter-spacing:.1em;cursor:pointer">MENU</button>
       </div>
     `;
-    div.querySelector('[data-ko-rematch]')?.addEventListener('click', () => this.resetMatch());
+    div.querySelector('[data-ko-rematch]')?.addEventListener('click', () => this.requestRematch());
     div.querySelector('[data-ko-menu]')?.addEventListener('click', () => {
-      this.resetMatch();
+      this.returnToMainMenu();
       this.menu.show('title');
     });
     this.elements.hudRoot.appendChild(div);
@@ -551,7 +613,7 @@ export class ArenaApp {
     }
     if (this.isDragging && Math.hypot(e.clientX - this.pointerDownX, e.clientY - this.pointerDownY) < 6) {
       this.sound.unlock();
-      if (this.pointerDownBtn === 0) {
+      if (this.pointerDownBtn === 0 && !this.paused && !this.koWinner && !this.introActive && !this.menu.isOpen) {
         // Mouse click always feeds the local player's input slot ('p1')!
         this.input.queueAction('p1', 'light');
       }

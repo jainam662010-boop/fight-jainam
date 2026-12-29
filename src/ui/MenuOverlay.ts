@@ -2,7 +2,7 @@ import { MAP_IDS, MAP_META, type MapId } from '../arena/maps';
 import { GAME_CHARACTERS } from '../config/gameConfig';
 import { QUALITY_LEVELS, QUALITY_PRESETS, type QualityLevel } from '../quality/presets';
 
-export type MenuScreen = 'hidden' | 'title' | 'room' | 'select' | 'pause';
+export type MenuScreen = 'hidden' | 'title' | 'room' | 'select' | 'pause' | 'disconnect';
 
 export interface MenuCallbacks {
   onStartLocal(mapId: MapId): void;
@@ -14,6 +14,8 @@ export interface MenuCallbacks {
   onMenuClick(): void;
   onPauseChange(paused: boolean): void;
   onRematch(): void;
+  onMainMenu(): void;
+  onLeaveRoom(): void;
   onCreateRoom(code: string): void;
   onJoinRoom(code: string): void;
 }
@@ -107,12 +109,16 @@ export class MenuOverlay {
     return this.screen;
   }
 
+  get isOpen(): boolean {
+    return this.screen !== 'hidden';
+  }
+
   show(screen: MenuScreen): void {
     this.screen = screen;
     const isPaused = screen !== 'hidden';
     this.backdrop.hidden = !isPaused;
-    this.pauseBtn.hidden = screen === 'title' || screen === 'room' || screen === 'select';
-    this.callbacks.onPauseChange(screen === 'pause');
+    this.pauseBtn.hidden = screen === 'title' || screen === 'room' || screen === 'select' || screen === 'disconnect';
+    this.callbacks.onPauseChange(screen === 'pause' || screen === 'disconnect');
     if (isPaused) this.render();
   }
 
@@ -191,6 +197,9 @@ export class MenuOverlay {
       });
       this.backdrop.querySelector('[data-room="back"]')?.addEventListener('click', () => {
         this.roomLoading = false;
+        this.roomCode = '';
+        this.roomStatus = '';
+        this.callbacks.onLeaveRoom();
         this.show('title');
       });
       return;
@@ -313,7 +322,10 @@ export class MenuOverlay {
         const pct = this.backdrop.querySelector('[data-p-vol-pct]');
         if (pct) pct.textContent = `${Math.round(val * 100)}%`;
       });
-      this.backdrop.querySelector('[data-p="menu"]')?.addEventListener('click', () => this.show('title'));
+      this.backdrop.querySelector('[data-p="menu"]')?.addEventListener('click', () => {
+        this.callbacks.onMainMenu();
+        this.show('title');
+      });
       this.backdrop.querySelectorAll<HTMLButtonElement>('[data-p-q]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const level = btn.dataset.pQ as QualityLevel;
@@ -321,6 +333,33 @@ export class MenuOverlay {
           this.callbacks.onSelectQuality(level);
           this.render();
         });
+      });
+      return;
+    }
+
+    if (this.screen === 'disconnect') {
+      this.backdrop.innerHTML = `
+        <div class="menu-card">
+          <div class="menu-eyebrow">CONNECTION LOST</div>
+          <h2 class="menu-heading">DISCONNECTED</h2>
+          <div class="room-status" data-room-status>${this.roomStatus || 'The online match ended.'}</div>
+          <div class="menu-actions" style="margin-top:16px">
+            <button type="button" class="menu-btn menu-btn--primary" data-d="menu">MAIN MENU</button>
+            <button type="button" class="menu-btn" data-d="room">NEW ROOM</button>
+          </div>
+        </div>
+      `;
+      this.backdrop.querySelector('[data-d="menu"]')?.addEventListener('click', () => {
+        this.roomCode = '';
+        this.roomStatus = '';
+        this.callbacks.onMainMenu();
+        this.show('title');
+      });
+      this.backdrop.querySelector('[data-d="room"]')?.addEventListener('click', () => {
+        this.roomCode = '';
+        this.roomStatus = '';
+        this.callbacks.onLeaveRoom();
+        this.show('room');
       });
     }
   }
