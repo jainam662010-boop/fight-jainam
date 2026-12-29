@@ -1194,8 +1194,9 @@ export class ArenaApp {
             };
             p1Cmd = createEmptyCommand();
           } else {
+            // Local play as Paladin/Silva (p1): keep dummy opponent (p2) isolated so E/J/K/Arrows don't trigger Brute!
             p1Cmd = this.input.sample('p1');
-            p2Cmd = this.input.sample('p2');
+            p2Cmd = createEmptyCommand();
           }
           this.lastStageSnap = this.stageChars.stepSimulation(p1Cmd, p2Cmd, this.sceneTime, fixedDt);
           if (this.network.role === 'host' && tick % 2 === 0) {
