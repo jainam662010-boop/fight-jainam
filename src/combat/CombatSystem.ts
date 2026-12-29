@@ -95,7 +95,7 @@ interface Projectile {
  * - Shared HP, stamina, cooldowns, 0.20s dodge i-frames, single-hit-per-attack enforcement.
  */
 export interface CombatImpactEvent {
-  readonly kind: 'earthshatter' | 'pulse' | 'bolt' | 'parry' | 'slash';
+  readonly kind: 'earthshatter' | 'pulse' | 'bolt' | 'parry' | 'slash' | 'roar' | 'aegis';
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -124,6 +124,8 @@ export class CombatSystem {
   private readonly earthVfx: EarthshatterVfx;
   readonly vfx: CombatVfxPool;
   private quickSlashCd = 0;
+  private p1PowerCd = 0;
+  private p2PowerCd = 0;
   private pendingSlash: { timer: number; groundY: number } | null = null;
 
   constructor() {
@@ -182,6 +184,8 @@ export class CombatSystem {
     Object.assign(this.p2, this.makeStats());
     this.koWinner = null;
     this.quickSlashCd = 0;
+    this.p1PowerCd = 0;
+    this.p2PowerCd = 0;
     this.pendingSlash = null;
     this.flashLight.intensity = 0;
     this.earthVfx.reset();
@@ -386,6 +390,64 @@ export class CombatSystem {
     return true;
   }
 
+  /**
+   * Real combat power burst for both fighters (nothing useless!):
+   * - Brute War Roar (E): 4.8m crimson shockwave, 14 dmg, heavy knockback, deep roar audio.
+   * - Silva Aegis Burst (Q) / Paladin Frost Surge (Q): 4.6m mandala/frost wave, 14 dmg, knockback, resonant audio.
+   */
+  triggerPowerBurst(owner: 'p1' | 'p2', attackerRig: CharacterRig, targetRig: CharacterRig, groundY: number): boolean {
+    if (this.koWinner) return false;
+    if (owner === 'p1') {
+      if (this.p1PowerCd > 0) return false;
+      this.p1PowerCd = 4.5;
+      const isSilva = this.p1Archetype === 'silva';
+      const colB = isSilva ? '#ffd06b' : '#5ec8ff';
+      const radius = 4.6;
+      attackerRig.triggerMove('power');
+      this.vfx.spawnRing(attackerRig.root.position.x, groundY + 0.08, attackerRig.root.position.z, '#ffffff', colB, 0.5, radius, 0.68, 0.94);
+      if (isSilva) {
+        this.vfx.spawnMandala(attackerRig.root.position.x, groundY + 1.25, attackerRig.root.position.z, attackerRig.locomotion.facingAngle, '#fff4cc', '#ffd06b', 1.9, 0.95);
+        this.vfx.spawnShards(attackerRig.root.position.x, groundY + 0.9, attackerRig.root.position.z, '#fff4cc', '#ffd06b', 12, 0.95, groundY);
+      } else {
+        this.vfx.spawnShards(attackerRig.root.position.x, groundY + 0.9, attackerRig.root.position.z, '#dff8ff', '#5ec8ff', 10, 0.9, groundY);
+      }
+      this.flareLight(attackerRig.root.position.x, groundY + 1.0, attackerRig.root.position.z, colB, 28);
+      this.onImpact?.({ kind: 'aegis', x: attackerRig.root.position.x, y: groundY + 1.0, z: attackerRig.root.position.z });
+      const dx = targetRig.root.position.x - attackerRig.root.position.x;
+      const dz = targetRig.root.position.z - attackerRig.root.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist <= radius) {
+        const nx = dist > 0.01 ? dx / dist : 1;
+        const nz = dist > 0.01 ? dz / dist : 0;
+        targetRig.applyKnockback(nx * 8.5, nz * 8.5);
+        this.applyDamage(this.p2, 14, isSilva ? '-14 AEGIS' : '-14 SURGE', targetRig, attackerRig, 'p2', 'p1');
+      }
+      this.setBanner(this.p1, isSilva ? 'AEGIS BURST!' : 'FROST SURGE!');
+      return true;
+    }
+
+    if (this.p2PowerCd > 0) return false;
+    this.p2PowerCd = 4.5;
+    const radius = 4.8;
+    attackerRig.triggerMove('power');
+    this.vfx.spawnRing(attackerRig.root.position.x, groundY + 0.08, attackerRig.root.position.z, '#ffd0d9', '#ff2255', 0.5, radius, 0.68, 0.95);
+    this.vfx.spawnRing(attackerRig.root.position.x, groundY + 0.16, attackerRig.root.position.z, '#ffffff', '#ff2255', 0.35, radius * 0.72, 0.48, 0.88);
+    this.vfx.spawnShards(attackerRig.root.position.x, groundY + 0.8, attackerRig.root.position.z, '#ff4d6d', '#cc1138', 12, 1.05, groundY);
+    this.flareLight(attackerRig.root.position.x, groundY + 1.1, attackerRig.root.position.z, '#ff2255', 30);
+    this.onImpact?.({ kind: 'roar', x: attackerRig.root.position.x, y: groundY + 1.0, z: attackerRig.root.position.z });
+    const dx = targetRig.root.position.x - attackerRig.root.position.x;
+    const dz = targetRig.root.position.z - attackerRig.root.position.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist <= radius) {
+      const nx = dist > 0.01 ? dx / dist : 1;
+      const nz = dist > 0.01 ? dz / dist : 0;
+      targetRig.applyKnockback(nx * 9.5, nz * 9.5);
+      this.applyDamage(this.p1, 14, '-14 ROAR!', targetRig, attackerRig, 'p1', 'p2');
+    }
+    this.setBanner(this.p2, 'WAR ROAR!');
+    return true;
+  }
+
   /** Notify combat system when a player starts a roll/slide for the 0.20s dodge window. */
   notifyDodge(id: 'p1' | 'p2'): boolean {
     const s = id === 'p1' ? this.p1 : this.p2;
@@ -433,6 +495,8 @@ export class CombatSystem {
     this.earthVfx.update(dt, p1Rig.sockets.handR);
     this.vfx.update(dt);
     this.quickSlashCd = Math.max(0, this.quickSlashCd - dt);
+    this.p1PowerCd = Math.max(0, this.p1PowerCd - dt);
+    this.p2PowerCd = Math.max(0, this.p2PowerCd - dt);
     if (this.pendingSlash) {
       this.pendingSlash.timer -= dt;
       if (this.pendingSlash.timer <= 0) {

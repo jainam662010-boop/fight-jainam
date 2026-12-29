@@ -12,6 +12,8 @@ export type SoundId =
   | 'hurt'
   | 'death'
   | 'ko'
+  | 'roar'
+  | 'aegis'
   | 'step_ice'
   | 'step_stone'
   | 'click';
@@ -28,6 +30,8 @@ const SOUND_FILES: Readonly<Record<SoundId, string>> = {
   hurt: 'assets/audio/hurt.mp3',
   death: 'assets/audio/death.mp3',
   ko: 'assets/audio/ko.mp3',
+  roar: 'assets/audio/roar.mp3',
+  aegis: 'assets/audio/aegis.mp3',
   step_ice: 'assets/audio/step_ice.mp3',
   step_stone: 'assets/audio/step_stone.mp3',
   click: 'assets/audio/click.mp3',
@@ -96,6 +100,8 @@ export class SoundManager {
       step_ice: ['assets/audio/step_ice_1.mp3', 'assets/audio/step_ice_2.mp3', 'assets/audio/step_ice_3.mp3'],
       step_stone: ['assets/audio/step_stone_1.mp3', 'assets/audio/step_stone_2.mp3', 'assets/audio/step_stone_3.mp3'],
       parry: ['assets/audio/parry.mp3'],
+      roar: ['assets/audio/roar.mp3'],
+      aegis: ['assets/audio/aegis.mp3'],
       bolt_cast: ['assets/audio/bolt_cast.mp3'],
       bolt_hit: ['assets/audio/bolt_hit.mp3'],
       pulse: ['assets/audio/pulse.mp3'],
@@ -195,7 +201,7 @@ export class SoundManager {
     void SOUND_FILES[id];
     void this.pools;
     void this.missing;
-    if (id === 'earthshatter' || id === 'ko' || id === 'pulse') {
+    if (id === 'earthshatter' || id === 'ko' || id === 'pulse' || id === 'roar' || id === 'aegis') {
       this.duckAmbience(id === 'ko' ? 1.1 : 0.65);
     }
     const buffers = this.sampleBuffers.get(id);
@@ -313,6 +319,49 @@ export class SoundManager {
       bp.connect(ng);
       ng.connect(out);
       nsrc.start(now);
+      return;
+    }
+
+    if (id === 'roar') {
+      // Deep guttural monster roar + sub-bass ground tremor
+      const dur = 0.72;
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(145 * pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(98 * pitch, now + 0.22);
+      osc.frequency.exponentialRampToValueAtTime(52 * pitch, now + dur);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.8;
+      bp.frequency.setValueAtTime(420, now);
+      bp.frequency.exponentialRampToValueAtTime(190, now + dur);
+      g.gain.setValueAtTime(0.01, now);
+      g.gain.linearRampToValueAtTime(v * 1.4, now + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(bp);
+      bp.connect(g);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+      this.playNoiseBurst(0.55, 680 * pitch, v * 0.78);
+      return;
+    }
+
+    if (id === 'aegis') {
+      // Resonant golden mandala / frost surge chord + deep boom
+      [392, 587, 784].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const pg = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq * pitch, now);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.06 * pitch, now + 0.42);
+        pg.gain.setValueAtTime(v * (0.72 - i * 0.16), now);
+        pg.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+        osc.connect(pg);
+        pg.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.46);
+      });
+      this.playNoiseBurst(0.28, 1200 * pitch, v * 0.65);
       return;
     }
 

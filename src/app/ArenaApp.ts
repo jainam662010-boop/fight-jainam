@@ -381,6 +381,16 @@ export class ArenaApp {
         this.impactSlowTimer = 0.18;
         this.cameraFeel.shake(0.72);
         this.cameraFeel.punch(4.5);
+      } else if (ev.kind === 'roar') {
+        this.sound.play('roar', 0.98);
+        this.hitStop.hit(0.08);
+        this.cameraFeel.shake(0.76);
+        this.cameraFeel.punch(4.8);
+      } else if (ev.kind === 'aegis') {
+        this.sound.play('aegis', 0.95);
+        this.hitStop.hit(0.08);
+        this.cameraFeel.shake(0.65);
+        this.cameraFeel.punch(4.2);
       } else if (ev.kind === 'slash') {
         this.sound.play('sword_hit', 0.85);
         this.hitStop.hit(0.06);

@@ -206,16 +206,8 @@ export class CharacterStage {
     }
     if (p1Cmd.power) {
       this.p1.facePoint(this.p2.locomotion.x, this.p2.locomotion.z);
-      this.p1.triggerMove('power');
-      this.recordMove('p1', 'power');
-      const colB = this.combat.p1Archetype === 'silva' ? '#ffd06b' : '#5ec8ff';
-      const yTop = this.arena.ice.topY;
-      this.combat.vfx.spawnRing(this.p1.root.position.x, yTop + 0.08, this.p1.root.position.z, '#ffffff', colB, 0.5, 3.8, 0.68, 0.94);
-      if (this.combat.p1Archetype === 'silva') {
-        this.combat.vfx.spawnMandala(this.p1.root.position.x, yTop + 1.25, this.p1.root.position.z, this.p1.locomotion.facingAngle, '#fff4cc', '#ffd06b', 1.85, 0.95);
-        this.combat.vfx.spawnShards(this.p1.root.position.x, yTop + 0.9, this.p1.root.position.z, '#fff4cc', '#ffd06b', 12, 0.95, yTop);
-      } else {
-        this.combat.vfx.spawnShards(this.p1.root.position.x, yTop + 0.9, this.p1.root.position.z, '#dff8ff', '#5ec8ff', 10, 0.9, yTop);
+      if (this.combat.triggerPowerBurst('p1', this.p1, this.p2, this.arena.ice.topY)) {
+        this.recordMove('p1', 'power');
       }
     }
     if (p1Cmd.roll && this.combat.notifyDodge('p1')) {
@@ -252,9 +244,9 @@ export class CharacterStage {
     }
     if (p2Cmd.power) {
       this.p2.facePoint(this.p1.locomotion.x, this.p1.locomotion.z);
-      this.p2.triggerMove('power');
-      this.recordMove('p2', 'power');
-      this.combat.vfx.spawnRing(this.p2.root.position.x, this.arena.ice.topY + 0.08, this.p2.root.position.z, '#ffd0d9', '#ff2255', 0.5, 3.6, 0.62, 0.94);
+      if (this.combat.triggerPowerBurst('p2', this.p2, this.p1, this.arena.ice.topY)) {
+        this.recordMove('p2', 'power');
+      }
     }
     if (p2Cmd.roll && this.combat.notifyDodge('p2')) {
       this.p2.triggerMove('dodge');
