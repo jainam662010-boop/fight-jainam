@@ -95,7 +95,7 @@ interface Projectile {
  * - Shared HP, stamina, cooldowns, 0.20s dodge i-frames, single-hit-per-attack enforcement.
  */
 export interface CombatImpactEvent {
-  readonly kind: 'earthshatter' | 'pulse' | 'bolt' | 'parry' | 'block' | 'slash' | 'roar' | 'aegis';
+  readonly kind: 'earthshatter' | 'pulse' | 'bolt' | 'ankh' | 'parry' | 'block' | 'slash' | 'silva_slash' | 'roar' | 'aegis' | 'frost_surge';
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -108,7 +108,7 @@ export class CombatSystem {
   koWinner: 'p1' | 'p2' | null = null;
   p1Archetype: 'paladin' | 'silva' | 'brute' = 'paladin';
   p2Archetype: 'paladin' | 'silva' | 'brute' = 'brute';
-  onWindup: ((event: { kind: 'earthshatter'; x: number; y: number; z: number }) => void) | null = null;
+  onWindup: ((event: { kind: 'earthshatter' | 'bolt' | 'ankh'; x: number; y: number; z: number }) => void) | null = null;
   onImpact: ((event: CombatImpactEvent) => void) | null = null;
   onKO: ((winner: 'p1' | 'p2', loser: 'p1' | 'p2') => void) | null = null;
 
@@ -184,6 +184,7 @@ export class CombatSystem {
     const sy = attacker.root.position.y + 1.45;
     this.vfx.spawnRing(sx, sy, sz, '#ffd0d9', '#ff1f4b', 0.18, 1.15, COMBAT_TIMINGS.crimsonBoltWindup, 0.85, ang);
     this.flareLight(sx, sy, sz, '#ff2255', 14);
+    this.onWindup?.({ kind: 'bolt', x: sx, y: sy, z: sz });
     this.pendingCasts.push({
       kind: 'bolt',
       owner,
@@ -356,6 +357,7 @@ export class CombatSystem {
       // Wind-up sacred mandala before projectile launches!
       this.spawnFateMandala(mx, groundY + 1.35, mz, ang, 1.35);
       this.flareLight(mx, groundY + 1.2, mz, '#ffcf54', 14);
+      this.onWindup?.({ kind: 'ankh', x: mx, y: groundY + 1.2, z: mz });
       this.pendingCasts.push({ kind: 'mandala', owner, timer: 0.42, groundY });
       this.setBanner(stats, 'CHARGING ANKH');
       return true;
@@ -619,7 +621,7 @@ export class CombatSystem {
             const hitColor = atkArch === 'silva' ? '#ffd06b' : '#7beeff';
             this.vfx.spawnShards(defRig.root.position.x, groundY + 1.0, defRig.root.position.z, '#ffffff', hitColor, 10, 0.9, groundY);
             this.flareLight(defRig.root.position.x, groundY + 0.9, defRig.root.position.z, hitColor, 18);
-            this.onImpact?.({ kind: 'slash', x: defRig.root.position.x, y: groundY + 1.0, z: defRig.root.position.z });
+            this.onImpact?.({ kind: atkArch === 'silva' ? 'silva_slash' : 'slash', x: defRig.root.position.x, y: groundY + 1.0, z: defRig.root.position.z });
           }
         }
       }
@@ -750,7 +752,7 @@ export class CombatSystem {
           }
           this.vfx.spawnShards(t.x, t.y + 0.8, t.z, colA, colB, 12, 1.05, t.y);
           this.flareLight(t.x, t.y + 1.1, t.z, colB, 30);
-          this.onImpact?.({ kind: atkArch === 'brute' ? 'roar' : 'aegis', x: t.x, y: t.y + 1.0, z: t.z });
+          this.onImpact?.({ kind: atkArch === 'brute' ? 'roar' : isSilva ? 'aegis' : 'frost_surge', x: t.x, y: t.y + 1.0, z: t.z });
           const dx = defRig.root.position.x - t.x;
           const dz = defRig.root.position.z - t.z;
           const dist = Math.hypot(dx, dz);
@@ -927,14 +929,14 @@ export class CombatSystem {
             this.vfx.spawnRing(pr.x, pr.y, pr.z, boltColA, boltColB, 0.3, 1.6, 0.38, 0.9);
             this.vfx.spawnShards(pr.x, pr.y, pr.z, boltColA, boltColB, 10, 0.9, targetRig.root.position.y);
             this.applyDamage(targetStats, pr.damage, `-${pr.damage} BOLT`, targetRig, atkRig, targetId, attackerId);
-            this.onImpact?.({ kind: 'bolt', x: pr.x, y: pr.y, z: pr.z });
+            this.onImpact?.({ kind: attackerArch === 'silva' ? 'ankh' : 'bolt', x: pr.x, y: pr.y, z: pr.z });
             remove = true;
           }
         } else {
           this.vfx.spawnRing(pr.x, pr.y, pr.z, boltColA, boltColB, 0.35, 1.85, 0.42, 0.94);
           this.vfx.spawnShards(pr.x, pr.y, pr.z, boltColA, boltColB, 12, 1.0, targetRig.root.position.y);
           this.applyDamage(targetStats, pr.damage, pr.deflected ? '-14 DEFLECT HIT' : `-${pr.damage} BOLT`, targetRig, atkRig, targetId, attackerId);
-          this.onImpact?.({ kind: 'bolt', x: pr.x, y: pr.y, z: pr.z });
+          this.onImpact?.({ kind: attackerArch === 'silva' ? 'ankh' : 'bolt', x: pr.x, y: pr.y, z: pr.z });
           remove = true;
         }
       }

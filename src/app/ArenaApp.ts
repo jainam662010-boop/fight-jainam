@@ -395,6 +395,10 @@ export class ArenaApp {
       this.sound.unlock();
       if (ev.kind === 'earthshatter') {
         this.sound.play('earthshatter_charge', 0.92);
+      } else if (ev.kind === 'bolt') {
+        this.sound.play('bolt_charge', 0.88);
+      } else if (ev.kind === 'ankh') {
+        this.sound.play('ankh_charge', 0.88);
       }
     };
     this.stageChars.combat.onImpact = (ev) => {
@@ -434,15 +438,29 @@ export class ArenaApp {
         this.hitStop.hit(0.08);
         this.cameraFeel.shake(0.65);
         this.cameraFeel.punch(4.2);
-      } else if (ev.kind === 'slash') {
-        this.sound.play('sword_hit', 0.85);
+      } else if (ev.kind === 'frost_surge') {
+        this.sound.play('frost_surge', 0.95);
+        this.hitStop.hit(0.08);
+        this.cameraFeel.shake(0.65);
+        this.cameraFeel.punch(4.2);
+      } else if (ev.kind === 'silva_slash') {
+        this.sound.play('silva_slash', 0.88);
         this.hitStop.hit(0.06);
         this.cameraFeel.shake(0.32);
         this.cameraFeel.punch(2.0);
-      } else {
-        this.sound.play('bolt_hit', 0.8);
+      } else if (ev.kind === 'slash') {
+        this.sound.play('sword_hit', 0.88);
         this.hitStop.hit(0.06);
-        this.cameraFeel.shake(0.30);
+        this.cameraFeel.shake(0.32);
+        this.cameraFeel.punch(2.0);
+      } else if (ev.kind === 'ankh') {
+        this.sound.play('ankh_hit', 0.88);
+        this.hitStop.hit(0.06);
+        this.cameraFeel.shake(0.34);
+      } else {
+        this.sound.play('bolt_hit', 0.85);
+        this.hitStop.hit(0.06);
+        this.cameraFeel.shake(0.32);
       }
     };
     this.stageChars.combat.onKO = (winner, loser) => {
@@ -470,12 +488,14 @@ export class ArenaApp {
         this.cameraFeel.shake(0.65);
       } else if (move === 'power') {
         const arch = _slot === 'p2' ? this.stageChars.p2Archetype : this.stageChars.combat.p1Archetype;
-        this.sound.play(arch === 'brute' ? 'roar' : 'aegis', 0.92);
+        this.sound.play(arch === 'brute' ? 'roar' : arch === 'silva' ? 'aegis' : 'frost_surge', 0.92);
         this.cameraFeel.shake(0.6);
       } else if (move === 'cast_bolt') {
-        this.sound.play('bolt_cast', 0.8);
+        const arch = _slot === 'p2' ? this.stageChars.p2Archetype : this.stageChars.combat.p1Archetype;
+        this.sound.play(arch === 'silva' ? 'ankh_cast' : 'bolt_cast', 0.84);
       } else if (move === 'light') {
-        this.sound.play('swing', 0.72);
+        const arch = _slot === 'p2' ? this.stageChars.p2Archetype : this.stageChars.combat.p1Archetype;
+        this.sound.play(arch === 'silva' ? 'silva_slash' : 'swing', 0.78);
       }
     };
     this.stageChars.onRemoteKO = (winner) => {

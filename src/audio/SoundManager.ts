@@ -3,18 +3,24 @@ import { resolveAssetUrl } from '../assets/assetPaths';
 export type SoundId =
   | 'earthshatter'
   | 'earthshatter_charge'
+  | 'bolt_charge'
   | 'bolt_cast'
   | 'bolt_hit'
+  | 'ankh_charge'
+  | 'ankh_cast'
+  | 'ankh_hit'
   | 'pulse'
   | 'parry'
   | 'block'
   | 'sword_hit'
+  | 'silva_slash'
   | 'swing'
   | 'hurt'
   | 'death'
   | 'ko'
   | 'roar'
   | 'aegis'
+  | 'frost_surge'
   | 'step_ice'
   | 'step_stone'
   | 'click';
@@ -22,18 +28,24 @@ export type SoundId =
 const SOUND_FILES: Readonly<Record<SoundId, string>> = {
   earthshatter: 'assets/audio/earthshatter.mp3',
   earthshatter_charge: 'assets/audio/earthshatter_charge.mp3',
+  bolt_charge: 'assets/audio/bolt_charge.mp3',
   bolt_cast: 'assets/audio/bolt_cast.mp3',
   bolt_hit: 'assets/audio/bolt_hit.mp3',
+  ankh_charge: 'assets/audio/ankh_charge.mp3',
+  ankh_cast: 'assets/audio/ankh_cast.mp3',
+  ankh_hit: 'assets/audio/ankh_hit.mp3',
   pulse: 'assets/audio/pulse.mp3',
   parry: 'assets/audio/parry.mp3',
   block: 'assets/audio/block.mp3',
   sword_hit: 'assets/audio/sword_hit.mp3',
+  silva_slash: 'assets/audio/silva_slash.mp3',
   swing: 'assets/audio/swing.mp3',
   hurt: 'assets/audio/hurt.mp3',
   death: 'assets/audio/death.mp3',
   ko: 'assets/audio/ko.mp3',
   roar: 'assets/audio/roar.mp3',
   aegis: 'assets/audio/aegis.mp3',
+  frost_surge: 'assets/audio/frost_surge.mp3',
   step_ice: 'assets/audio/step_ice.mp3',
   step_stone: 'assets/audio/step_stone.mp3',
   click: 'assets/audio/click.mp3',
@@ -56,6 +68,7 @@ export class SoundManager {
   private masterGain: GainNode | null = null;
   private windNode: AudioBufferSourceNode | null = null;
   private windGain: GainNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
   private masterVolume = 0.72;
   private unlocked = false;
@@ -86,6 +99,13 @@ export class SoundManager {
     }
     if (this.ctx && this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
+    }
+    if (this.ctx && !this.noiseBuffer) {
+      const len = Math.floor(this.ctx.sampleRate * 1.0);
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i += 1) data[i] = Math.random() * 2 - 1;
+      this.noiseBuffer = buf;
     }
     this.ensureAmbience();
     this.preloadRecordedSamples();
@@ -212,7 +232,7 @@ export class SoundManager {
     void SOUND_FILES[id];
     void this.pools;
     void this.missing;
-    if (id === 'earthshatter' || id === 'ko' || id === 'pulse' || id === 'roar' || id === 'aegis') {
+    if (id === 'earthshatter' || id === 'ko' || id === 'pulse' || id === 'roar' || id === 'aegis' || id === 'frost_surge') {
       this.duckAmbience(id === 'ko' ? 1.1 : 0.65);
     }
     const buffers = this.sampleBuffers.get(id);
@@ -270,7 +290,115 @@ export class SoundManager {
     }
 
     if (id === 'swing') {
-      this.playNoiseBurst(0.16, 1100 * pitch, v * 0.42);
+      this.playNoiseBurst(0.16, 1150 * pitch, v * 0.45);
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(340 * pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(110 * pitch, now + 0.14);
+      g.gain.setValueAtTime(v * 0.28, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      osc.connect(g);
+      osc.start(now);
+      osc.stop(now + 0.16);
+      return;
+    }
+
+    if (id === 'silva_slash') {
+      // Sleek arcane steel whip + high golden harmonic shimmer
+      this.playNoiseBurst(0.15, 2200 * pitch, v * 0.42);
+      [660, 990].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const pg = ctx.createGain();
+        osc.type = i === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq * pitch, now);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.45 * pitch, now + 0.12);
+        pg.gain.setValueAtTime(v * (i === 0 ? 0.36 : 0.22), now);
+        pg.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        osc.connect(pg);
+        pg.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.19);
+      });
+      return;
+    }
+
+    if (id === 'bolt_charge') {
+      // Dark warping crimson suction riser
+      const dur = 0.52;
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(72 * pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(240 * pitch, now + dur);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(260, now);
+      lp.frequency.exponentialRampToValueAtTime(1400, now + dur);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.exponentialRampToValueAtTime(v * 0.72, now + dur * 0.9);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.03);
+      osc.connect(lp);
+      lp.connect(g);
+      osc.start(now);
+      osc.stop(now + dur + 0.04);
+      this.playNoiseBurst(0.28, 820 * pitch, v * 0.28);
+      return;
+    }
+
+    if (id === 'ankh_charge') {
+      // Rising sacred golden bell (5th/octave shimmer)
+      const dur = 0.4;
+      [330, 495, 660].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const pg = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq * pitch, now);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.25 * pitch, now + dur);
+        pg.gain.setValueAtTime(0.001, now);
+        pg.gain.exponentialRampToValueAtTime(v * (0.48 - i * 0.1), now + dur * 0.85);
+        pg.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.05);
+        osc.connect(pg);
+        pg.connect(out);
+        osc.start(now);
+        osc.stop(now + dur + 0.06);
+      });
+      return;
+    }
+
+    if (id === 'ankh_cast') {
+      // Sacred brassy-crystalline launch gong
+      [523.25, 784, 1046.5].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const pg = ctx.createGain();
+        osc.type = i === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq * pitch, now);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.92 * pitch, now + 0.28);
+        pg.gain.setValueAtTime(v * (0.62 - i * 0.14), now);
+        pg.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+        osc.connect(pg);
+        pg.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.32);
+      });
+      this.playNoiseBurst(0.18, 2400 * pitch, v * 0.48);
+      return;
+    }
+
+    if (id === 'frost_surge') {
+      // Crystalline ice chord + cold wind burst
+      [587.33, 880, 1318.5].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const pg = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq * pitch, now);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.84 * pitch, now + 0.42);
+        pg.gain.setValueAtTime(v * (0.62 - i * 0.14), now);
+        pg.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+        osc.connect(pg);
+        pg.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.48);
+      });
+      this.playNoiseBurst(0.32, 3200 * pitch, v * 0.56);
       return;
     }
 
@@ -450,54 +578,131 @@ export class SoundManager {
       return;
     }
 
-    if (id === 'pulse' || id === 'bolt_cast') {
+    if (id === 'pulse') {
+      // Seismic crimson bass drop + resonant shudder + debris tail
       const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime((id === 'pulse' ? 320 : 520) * pitch, now);
-      osc.frequency.exponentialRampToValueAtTime((id === 'pulse' ? 58 : 190) * pitch, now + 0.32);
-      g.gain.setValueAtTime(v, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
-      osc.connect(g);
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(175 * pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(34 * pitch, now + 0.48);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.Q.value = 3.2;
+      lp.frequency.setValueAtTime(950, now);
+      lp.frequency.exponentialRampToValueAtTime(110, now + 0.48);
+      g.gain.setValueAtTime(v * 1.4, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+      osc.connect(lp);
+      lp.connect(g);
       osc.start(now);
-      osc.stop(now + 0.33);
+      osc.stop(now + 0.52);
+      this.playNoiseBurst(0.36, 780 * pitch, v * 0.82);
       return;
     }
 
-    if (id === 'bolt_hit' || id === 'sword_hit') {
-      this.playNoiseBurst(0.14, 1400 * pitch, v * 0.8);
+    if (id === 'bolt_cast') {
+      // Aggressive telekinetic plasma snap + low kick
       const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(210 * pitch, now);
-      osc.frequency.exponentialRampToValueAtTime(55, now + 0.14);
-      g.gain.setValueAtTime(v, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-      osc.connect(g);
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(420 * pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(88 * pitch, now + 0.22);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.6;
+      bp.frequency.setValueAtTime(1100, now);
+      bp.frequency.exponentialRampToValueAtTime(320, now + 0.22);
+      g.gain.setValueAtTime(v * 1.05, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.connect(bp);
+      bp.connect(g);
       osc.start(now);
-      osc.stop(now + 0.15);
+      osc.stop(now + 0.25);
+      this.playNoiseBurst(0.14, 1600 * pitch, v * 0.55);
+      return;
+    }
+
+    if (id === 'ankh_hit') {
+      // Golden harmonic bell burst + crisp spark crackle
+      [660, 990, 1320].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const pg = ctx.createGain();
+        osc.type = i === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq * pitch, now);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.72 * pitch, now + 0.24);
+        pg.gain.setValueAtTime(v * (0.7 - i * 0.16), now);
+        pg.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+        osc.connect(pg);
+        pg.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.28);
+      });
+      this.playNoiseBurst(0.14, 2900 * pitch, v * 0.62);
+      return;
+    }
+
+    if (id === 'bolt_hit') {
+      // Heavy crimson boom + crunch
+      this.playNoiseBurst(0.22, 950 * pitch, v * 0.95);
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(165 * pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(40, now + 0.22);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(580, now);
+      lp.frequency.exponentialRampToValueAtTime(100, now + 0.22);
+      g.gain.setValueAtTime(v * 1.25, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.connect(lp);
+      lp.connect(g);
+      osc.start(now);
+      osc.stop(now + 0.25);
+      return;
+    }
+
+    if (id === 'sword_hit') {
+      // Greatsword steel ring + chest thump + crisp ice snap
+      this.playNoiseBurst(0.12, 2400 * pitch, v * 0.72);
+      const thump = ctx.createOscillator();
+      thump.type = 'triangle';
+      thump.frequency.setValueAtTime(195 * pitch, now);
+      thump.frequency.exponentialRampToValueAtTime(58, now + 0.14);
+      g.gain.setValueAtTime(v * 1.1, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      thump.connect(g);
+      thump.start(now);
+      thump.stop(now + 0.16);
+      const ring = ctx.createOscillator();
+      const rg = ctx.createGain();
+      ring.type = 'sine';
+      ring.frequency.setValueAtTime(1420 * pitch, now);
+      ring.frequency.exponentialRampToValueAtTime(1180 * pitch, now + 0.22);
+      rg.gain.setValueAtTime(v * 0.34, now);
+      rg.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      ring.connect(rg);
+      rg.connect(out);
+      ring.start(now);
+      ring.stop(now + 0.25);
     }
   }
 
   private playNoiseBurst(duration: number, cutoffHz: number, volume: number): void {
     const ctx = this.ctx;
     const out = this.masterGain ?? ctx?.destination;
-    if (!ctx || !out) return;
-    const sampleCount = Math.floor(ctx.sampleRate * duration);
-    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < sampleCount; i += 1) {
-      data[i] = (Math.random() * 2 - 1) * (1 - i / sampleCount);
-    }
+    if (!ctx || !out || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
     const src = ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = this.noiseBuffer;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value = cutoffHz;
     const g = ctx.createGain();
-    g.gain.value = volume;
+    g.gain.setValueAtTime(volume, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + Math.max(0.03, duration));
     src.connect(filter);
     filter.connect(g);
     g.connect(out);
-    src.start();
+    const offset = Math.random() * Math.max(0, this.noiseBuffer.duration - duration - 0.02);
+    src.start(now, offset, duration);
   }
 
   dispose(): void {
