@@ -458,6 +458,27 @@ export class CharacterRig {
           );
           return cloned;
         });
+
+        // Dr Steel / Silva Stone: replace the awkward run clip with a faster (1.65x) walk cycle.
+        if (this.spec.modelPath.includes('p3_fate_knight_packed')) {
+          const walkClip =
+            clips.find((c) => c.name.toLowerCase() === 'walk') ??
+            clips.find((c) => c.name.toLowerCase().includes('walk'));
+          if (walkClip) {
+            const speedFactor = 1.65;
+            const fastRun = walkClip.clone();
+            fastRun.name = 'run';
+            fastRun.duration = walkClip.duration / speedFactor;
+            for (const track of fastRun.tracks) {
+              for (let i = 0; i < track.times.length; i += 1) {
+                track.times[i] = track.times[i]! / speedFactor;
+              }
+            }
+            const runIdx = clips.findIndex((c) => c.name.toLowerCase() === 'run');
+            if (runIdx >= 0) clips[runIdx] = fastRun;
+            else clips.push(fastRun);
+          }
+        }
       }
 
       // Discard stale model if a newer swapModel()/loadModel() started while downloading!
