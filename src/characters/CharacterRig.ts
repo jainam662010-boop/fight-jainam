@@ -506,16 +506,21 @@ export class CharacterRig {
         }
         if (!gltf) throw lastErr ?? new Error(`Failed to load ${url}`);
         model = gltf.scene;
-        // Strip root translation tracks (Mixamo 'Hips' + Dark Knight/Silva 'pelvis'/'root')
+        // Strip root translation tracks (Mixamo 'Hips', Dark Knight/Silva 'pelvis'/'root',
+        // AND Dr Steel/Silva 'Armature.position' which caused roll=5.08 / walk=1.67 / run=4.77 snap-backs!)
         // so all characters stay cleanly grounded in-place with zero snapping or double-motion!
+        const isRootMotionTrack = (name: string): boolean => {
+          const lower = name.toLowerCase();
+          return (
+            lower.includes('hips.position') ||
+            lower.includes('pelvis.position') ||
+            lower.includes('root.position') ||
+            lower.includes('armature.position')
+          );
+        };
         clips = gltf.animations.map((raw) => {
           const cloned = raw.clone();
-          cloned.tracks = cloned.tracks.filter(
-            (t) =>
-              !t.name.includes('Hips.position') &&
-              !t.name.includes('pelvis.position') &&
-              !t.name.includes('root.position'),
-          );
+          cloned.tracks = cloned.tracks.filter((t) => !isRootMotionTrack(t.name));
           return cloned;
         });
 
