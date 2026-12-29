@@ -7,6 +7,8 @@ export type NetworkStatus =
   | 'idle'
   | 'hosting'
   | 'connecting'
+  | 'searching'
+  | 'no-match'
   | 'connected'
   | 'full'
   | 'not-found'
@@ -24,13 +26,17 @@ type NetMessage =
   | { readonly type: 'bg'; readonly hidden: boolean };
 
 const ROOM_PREFIX = 'frostspire-arena-';
+const QUICKMATCH_ID = 'frostspire-quickmatch-slot-1';
 
 const PEER_CONFIG = {
   config: {
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' },
     ],
+    iceCandidatePoolSize: 6,
   },
 };
 
@@ -123,6 +129,94 @@ export class PeerJsAdapter implements GameNetworkAdapter {
       } else {
         this.emitStatus('error', `Connection error: ${err.message || err.type}`);
       }
+    });
+  }
+
+  /**
+   * Real 2-player quick matchmaking with zero backend server:
+   * - First player claims QUICKMATCH_ID and waits up to 14s.
+   * - Second player hits 'unavailable-id' and immediately dials QUICKMATCH_ID as guest.
+   * - If no second player arrives in 14s, emits 'no-match' ("No player available right now").
+   */
+  quickMatch(): void {
+    this.dispose();
+    this._role = 'host';
+    this.connectStartMs = Date.now();
+    this.emitStatus('searching', 'Looking for an opponent…');
+
+    const peer = new Peer(QUICKMATCH_ID, PEER_CONFIG);
+    this.peer = peer;
+    document.addEventListener('visibilitychange', this.onVisibility);
+
+    this.statusTickTimer = window.setInterval(() => {
+      if (this.conn?.open) return;
+      const secs = Math.round((Date.now() - this.connectStartMs) / 1000);
+      this.emitStatus('searching', `Looking for an opponent… (${secs}s)`);
+    }, 1000);
+
+    this.connectTimer = window.setTimeout(() => {
+      if (!this.conn?.open) {
+        this.dispose();
+        this.emitStatus('no-match', 'No player available right now. Try again or create a room.');
+      }
+    }, 14000);
+
+    peer.on('open', () => {
+      this.emitStatus('searching', 'Waiting for another player to click Play Online…');
+    });
+
+    peer.on('connection', (incoming) => {
+      if (this.conn && this.conn.open) {
+        incoming.on('open', () => {
+          incoming.send({ type: 'full' } satisfies NetMessage);
+          window.setTimeout(() => incoming.close(), 150);
+        });
+        return;
+      }
+      this.conn = incoming;
+      this.wireConnection(incoming);
+    });
+
+    peer.on('error', (err) => {
+      if (err.type === 'unavailable-id') {
+        // Another player is already waiting in the queue — immediately connect to them as guest!
+        this.clearTimer();
+        try {
+          peer.destroy();
+        } catch {
+          // ignore
+        }
+        this.peer = null;
+        this._role = 'guest';
+        this.emitStatus('connecting', 'Opponent found! Connecting…');
+
+        const guestPeer = new Peer(PEER_CONFIG);
+        this.peer = guestPeer;
+        this.connectTimer = window.setTimeout(() => {
+          if (!this.conn?.open) {
+            this.dispose();
+            this.emitStatus('no-match', 'Found a player, but connection timed out (NAT/firewall). Try same Wi-Fi or Create Room.');
+          }
+        }, 18000);
+
+        guestPeer.on('open', () => {
+          const conn = guestPeer.connect(QUICKMATCH_ID, { reliable: true });
+          this.conn = conn;
+          this.wireConnection(conn);
+        });
+        guestPeer.on('error', (gErr) => {
+          this.clearTimer();
+          if (gErr.type === 'peer-unavailable') {
+            this.dispose();
+            this.emitStatus('no-match', 'No player available right now. Please try again.');
+          } else {
+            this.emitStatus('error', `Match error: ${gErr.message || gErr.type}`);
+          }
+        });
+        return;
+      }
+      this.clearTimer();
+      this.emitStatus('error', `Signaling error: ${err.message || err.type}`);
     });
   }
 

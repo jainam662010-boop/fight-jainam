@@ -277,11 +277,15 @@ export class ArenaApp {
         this.setLocalPlayerSide('p2');
         this.network.join(code);
       },
+      onQuickMatch: () => {
+        this.network.quickMatch();
+      },
     });
     this.network.onStatus((status, message) => {
-      const loading = status === 'hosting' || status === 'connecting';
+      const loading = status === 'hosting' || status === 'connecting' || status === 'searching';
       this.menu.setRoomStatus(message, loading);
       if (status === 'connected') {
+        this.setLocalPlayerSide(this.network.role === 'guest' ? 'p2' : 'p1');
         this.onSkipIntro();
         this.menu.show('hidden');
         this.openCharacterSelect(true);

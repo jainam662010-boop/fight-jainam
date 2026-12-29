@@ -3,7 +3,7 @@ import { QUALITY_LEVELS, QUALITY_PRESETS, type QualityLevel } from '../quality/p
 import { FIGHTERS, type Fighter } from './CharacterSelect';
 import { goFullscreen, isTouchDevice } from './TouchControls';
 
-export type MenuScreen = 'hidden' | 'title' | 'room' | 'settings' | 'pause' | 'disconnect';
+export type MenuScreen = 'hidden' | 'title' | 'room-create' | 'room-join' | 'quickmatch' | 'settings' | 'pause' | 'disconnect';
 export type LobbyMode = 'local' | 'online' | 'create' | 'join';
 
 export interface LobbyPlayerSlot {
@@ -28,6 +28,7 @@ export interface MenuCallbacks {
   onLeaveRoom(): void;
   onCreateRoom(code: string): void;
   onJoinRoom(code: string): void;
+  onQuickMatch(): void;
   onNameChange?(name: string): void;
 }
 
@@ -87,8 +88,13 @@ export class MenuOverlay {
       else if (this.screen === 'pause') this.show('hidden');
     } else if (e.code === 'Escape') {
       if (this.screen === 'pause') this.show('hidden');
-      else if (this.screen === 'settings' || this.screen === 'room') {
-        if (this.screen === 'room') this.callbacks.onLeaveRoom();
+      else if (
+        this.screen === 'settings' ||
+        this.screen === 'room-create' ||
+        this.screen === 'room-join' ||
+        this.screen === 'quickmatch'
+      ) {
+        if (this.screen !== 'settings') this.callbacks.onLeaveRoom();
         this.show('title');
       }
     }
@@ -143,7 +149,7 @@ export class MenuOverlay {
 
   setOpponentSlot(slot: LobbyPlayerSlot | null): void {
     this.opponentSlot = slot;
-    if (this.screen === 'room') this.render();
+    if (this.screen === 'room-create' || this.screen === 'room-join' || this.screen === 'quickmatch') this.render();
   }
 
   setQuality(level: QualityLevel): void {
@@ -159,7 +165,7 @@ export class MenuOverlay {
     if (loaderEl) loaderEl.hidden = !this.roomLoading;
     if (statusEl) {
       statusEl.textContent = text;
-    } else if (this.screen === 'room') {
+    } else if (this.screen === 'room-create' || this.screen === 'room-join' || this.screen === 'quickmatch') {
       this.render();
     }
   }
@@ -217,11 +223,11 @@ export class MenuOverlay {
             <div class="lobby-section-label">MODES</div>
             <button type="button" class="lobby-mode ${this.mode === 'online' ? 'is-active' : ''}" data-mode="online">
               <strong>PLAY ONLINE</strong>
-              <span>Create or join by code</span>
+              <span>Auto-match waiting player</span>
             </button>
             <button type="button" class="lobby-mode ${this.mode === 'create' ? 'is-active' : ''}" data-mode="create">
               <strong>CREATE ROOM</strong>
-              <span>Host a 1v1 room code</span>
+              <span>Host a 5-letter code</span>
             </button>
             <button type="button" class="lobby-mode ${this.mode === 'join' ? 'is-active' : ''}" data-mode="join">
               <strong>JOIN ROOM</strong>
@@ -314,79 +320,95 @@ export class MenuOverlay {
           this.roomCode = makeRoomCode();
           this.roomLoading = true;
           this.roomStatus = `Creating room ${this.roomCode}…`;
-          this.show('room');
+          this.show('room-create');
           this.callbacks.onCreateRoom(this.roomCode);
-        } else {
+        } else if (this.mode === 'join') {
+          this.roomLoading = false;
           this.roomStatus = '';
-          this.show('room');
+          this.show('room-join');
+        } else {
+          this.roomLoading = true;
+          this.roomStatus = 'Looking for an opponent…';
+          this.show('quickmatch');
+          this.callbacks.onQuickMatch();
         }
       });
       this.bindButtonSounds(this.backdrop);
       return;
     }
 
-    if (this.screen === 'room') {
+    if (this.screen === 'room-create') {
       const opp = this.opponentSlot;
       this.backdrop.innerHTML = `
         <div class="lobby-modal">
           <div class="lobby-modal__head">
             <button type="button" class="lobby-back-btn" data-room="back">← BACK</button>
-            <div class="lobby-section-label">ONLINE 1v1 LOBBY</div>
+            <div class="lobby-section-label">HOST ROOM</div>
           </div>
-
+          <div class="room-code-box" style="justify-content:space-between;padding:12px 16px;background:rgba(6,12,22,.82);border:1.5px solid #5ec8ff">
+            <span style="font-size:26px;font-weight:900;letter-spacing:.24em;color:#fff">${this.roomCode}</span>
+            <button type="button" class="lobby-sub-btn" data-room="copy">COPY CODE</button>
+          </div>
           <div class="room-slots">
-            <div class="room-slot">
-              <div class="room-slot__role">YOU</div>
+            <div class="room-slot is-filled">
+              <div class="room-slot__role">HOST (YOU)</div>
               <div class="room-slot__name">${this.playerName}</div>
               <div class="room-slot__meta">${f.name}</div>
             </div>
             <div class="room-slot ${opp ? 'is-filled' : ''}">
-              <div class="room-slot__role">OPPONENT</div>
+              <div class="room-slot__role">GUEST</div>
               <div class="room-slot__name">${opp ? opp.name : 'Waiting…'}</div>
-              <div class="room-slot__meta">${opp ? `${fighterMeta(opp.fighter).name} · ${opp.ready ? 'READY' : 'CHOOSING'}` : 'Share room code'}</div>
+              <div class="room-slot__meta">${opp ? fighterMeta(opp.fighter).name : 'Share code with friend'}</div>
             </div>
           </div>
-
-          <div class="lobby-row">
-            <button type="button" class="lobby-action-btn lobby-action-btn--primary" data-room="create">CREATE ROOM</button>
-            ${
-              this.roomCode
-                ? `<div class="room-code-box"><span>${this.roomCode}</span><button type="button" class="lobby-sub-btn" data-room="copy">COPY</button></div>`
-                : ''
-            }
-          </div>
-
-          <div class="lobby-divider">OR JOIN BY CODE</div>
-          <div class="lobby-row">
-            <input type="text" maxlength="5" class="room-input" data-room="input" placeholder="ABC12" aria-label="Room code" />
-            <button type="button" class="lobby-action-btn" data-room="join">JOIN ROOM</button>
-          </div>
-
           <div class="room-loader" data-room-loader ${this.roomLoading ? '' : 'hidden'}>
             <div class="room-spinner" aria-hidden="true"></div>
             <div class="room-bar"><i class="room-bar__fill"></i></div>
           </div>
-          <div class="room-status" data-room-status>${this.roomStatus || 'Create a room code or enter your friend’s 5-letter code.'}</div>
+          <div class="room-status" data-room-status>${this.roomStatus || 'Waiting for opponent to join…'}</div>
         </div>
       `;
-      this.backdrop.querySelector('[data-room="create"]')?.addEventListener('click', () => {
-        this.callbacks.onMenuClick();
-        this.roomCode = makeRoomCode();
-        this.roomLoading = true;
-        this.roomStatus = `Creating room ${this.roomCode}…`;
-        this.callbacks.onCreateRoom(this.roomCode);
-        this.render();
-      });
       this.backdrop.querySelector('[data-room="copy"]')?.addEventListener('click', () => {
         this.callbacks.onMenuClick();
         void navigator.clipboard?.writeText(this.roomCode).catch(() => {});
         this.roomStatus = `Copied ${this.roomCode}!`;
         this.render();
       });
-      this.backdrop.querySelector('[data-room="join"]')?.addEventListener('click', () => {
+      this.backdrop.querySelector('[data-room="back"]')?.addEventListener('click', () => {
         this.callbacks.onMenuClick();
-        const input = this.backdrop.querySelector<HTMLInputElement>('[data-room="input"]');
-        const code = (input?.value || '').trim().toUpperCase();
+        this.roomLoading = false;
+        this.roomCode = '';
+        this.roomStatus = '';
+        this.opponentSlot = null;
+        this.callbacks.onLeaveRoom();
+        this.show('title');
+      });
+      this.bindButtonSounds(this.backdrop);
+      return;
+    }
+
+    if (this.screen === 'room-join') {
+      this.backdrop.innerHTML = `
+        <div class="lobby-modal">
+          <div class="lobby-modal__head">
+            <button type="button" class="lobby-back-btn" data-room="back">← BACK</button>
+            <div class="lobby-section-label">JOIN ROOM</div>
+          </div>
+          <div class="lobby-row">
+            <input type="text" maxlength="5" class="room-input" data-room="input" placeholder="ABC12" aria-label="Room code" autofocus />
+            <button type="button" class="lobby-action-btn lobby-action-btn--primary" data-room="join">JOIN</button>
+          </div>
+          <div class="room-loader" data-room-loader ${this.roomLoading ? '' : 'hidden'}>
+            <div class="room-spinner" aria-hidden="true"></div>
+            <div class="room-bar"><i class="room-bar__fill"></i></div>
+          </div>
+          <div class="room-status" data-room-status>${this.roomStatus || 'Enter your friend’s 5-letter room code.'}</div>
+        </div>
+      `;
+      const inputEl = this.backdrop.querySelector<HTMLInputElement>('[data-room="input"]');
+      const doJoin = () => {
+        this.callbacks.onMenuClick();
+        const code = (inputEl?.value || '').trim().toUpperCase();
         if (code.length < 4) {
           this.roomStatus = 'Enter a valid 5-character room code.';
           this.render();
@@ -396,13 +418,59 @@ export class MenuOverlay {
         this.roomStatus = `Connecting to room ${code}…`;
         this.callbacks.onJoinRoom(code);
         this.render();
+      };
+      this.backdrop.querySelector('[data-room="join"]')?.addEventListener('click', doJoin);
+      inputEl?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') doJoin();
       });
       this.backdrop.querySelector('[data-room="back"]')?.addEventListener('click', () => {
         this.callbacks.onMenuClick();
         this.roomLoading = false;
-        this.roomCode = '';
         this.roomStatus = '';
-        this.opponentSlot = null;
+        this.callbacks.onLeaveRoom();
+        this.show('title');
+      });
+      this.bindButtonSounds(this.backdrop);
+      return;
+    }
+
+    if (this.screen === 'quickmatch') {
+      this.backdrop.innerHTML = `
+        <div class="lobby-modal">
+          <div class="lobby-modal__head">
+            <button type="button" class="lobby-back-btn" data-room="back">← BACK</button>
+            <div class="lobby-section-label">PLAY ONLINE</div>
+          </div>
+          <div class="room-loader" data-room-loader ${this.roomLoading ? '' : 'hidden'}>
+            <div class="room-spinner" aria-hidden="true"></div>
+            <div class="room-bar"><i class="room-bar__fill"></i></div>
+          </div>
+          <div class="room-status" data-room-status>${this.roomStatus || 'Looking for an opponent…'}</div>
+          <div class="lobby-row" style="margin-top:6px">
+            <button type="button" class="lobby-action-btn lobby-action-btn--primary" data-qm="retry">RETRY</button>
+            <button type="button" class="lobby-action-btn" data-qm="create">CREATE ROOM</button>
+          </div>
+        </div>
+      `;
+      this.backdrop.querySelector('[data-qm="retry"]')?.addEventListener('click', () => {
+        this.callbacks.onMenuClick();
+        this.roomLoading = true;
+        this.roomStatus = 'Looking for an opponent…';
+        this.callbacks.onQuickMatch();
+        this.render();
+      });
+      this.backdrop.querySelector('[data-qm="create"]')?.addEventListener('click', () => {
+        this.callbacks.onMenuClick();
+        this.roomCode = makeRoomCode();
+        this.roomLoading = true;
+        this.roomStatus = `Creating room ${this.roomCode}…`;
+        this.show('room-create');
+        this.callbacks.onCreateRoom(this.roomCode);
+      });
+      this.backdrop.querySelector('[data-room="back"]')?.addEventListener('click', () => {
+        this.callbacks.onMenuClick();
+        this.roomLoading = false;
+        this.roomStatus = '';
         this.callbacks.onLeaveRoom();
         this.show('title');
       });
@@ -512,7 +580,7 @@ export class MenuOverlay {
         this.roomStatus = '';
         this.opponentSlot = null;
         this.callbacks.onLeaveRoom();
-        this.show('room');
+        this.show('room-create');
       });
       this.bindButtonSounds(this.backdrop);
     }
