@@ -21,3 +21,14 @@
 - **Freesound (Filter by License → Creative Commons 0)**: https://freesound.org
 
 When you drop any of the files above into `public/assets/audio/`, `SoundManager` automatically decodes and plays them with zero code changes, picking a random variation without repeating the previous one.
+
+## Frostspire Pass — Recommended CC0 PBR Textures (Poly Haven / ambientCG)
+
+> **Status**: External binary PBR textures and KTX2 transcoding tools are **not** bundled or downloaded automatically in this environment. The arena currently uses procedural multi-layer canvas textures, instanced perimeter rubble, wind-swept banners, warm ember braziers, cold key light, and warm silhouette rim light.
+
+| Surface | Recommended Pack | Source | Licence |
+|---|---|---|---|
+| **Snow ground** | `snow_02` (Color, Normal, Roughness) | Poly Haven (`https://polyhaven.com/a/snow_02`) | CC0 |
+| **Glacial ice & cracks** | `Ice003` (Color, Normal, Roughness) | ambientCG (`https://ambientcg.com/view?id=Ice003`) | CC0 |
+| **Ruins & pillars stone** | `medieval_blocks_03` / `Rock030` | Poly Haven / ambientCG | CC0 |
+| **KTX2 compression** | `toktx --t2 --genmipmap --encode uastc` | KTX-Software | Apache-2.0 |

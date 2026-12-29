@@ -13,10 +13,11 @@ export class LightingRig {
 
   constructor() {
     this.group.name = 'lighting';
-    this.hemisphere = new HemisphereLight('#cce4ff', '#4d7094', 0.86);
+    this.hemisphere = new HemisphereLight('#c6e2ff', '#3a5d82', 0.82);
     this.hemisphere.name = 'sky-fill';
 
-    this.sun = new DirectionalLight('#fff1dc', 2.6);
+    // Crisp cold winter key light for dramatic contrast against warm brazier accents.
+    this.sun = new DirectionalLight('#eaf4ff', 2.75);
     this.sun.name = 'winter-sun';
     this.sun.position.set(-25, 31, 17);
     this.sun.target = new Object3D();
@@ -34,8 +35,8 @@ export class LightingRig {
     this.sun.shadow.radius = 2.6;
     this.sun.shadow.camera.updateProjectionMatrix();
 
-    // Subtle warm back-rim separates dark armored silhouettes from the cold backdrop.
-    this.rim = new DirectionalLight('#ffd09a', 0.78);
+    // Warm golden back-rim separates dark steel armor silhouettes from the cold mist backdrop.
+    this.rim = new DirectionalLight('#ffbf78', 1.05);
     this.rim.name = 'warm-silhouette-rim';
     this.rim.position.set(22, 13, -24);
     this.rim.target.position.set(0, 1.4, -2);

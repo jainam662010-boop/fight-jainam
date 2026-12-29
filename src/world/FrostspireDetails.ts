@@ -4,17 +4,22 @@ import {
   Color,
   ConeGeometry,
   CylinderGeometry,
+  DodecahedronGeometry,
   DoubleSide,
   Group,
+  InstancedMesh,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   OctahedronGeometry,
   PlaneGeometry,
   PointLight,
+  Quaternion,
   RingGeometry,
   SRGBColorSpace,
   TorusGeometry,
+  Vector3,
 } from 'three';
 import { ARENA } from '../arena/config';
 import type { WorldMaterials } from './materials';
@@ -25,6 +30,12 @@ interface FrostFlame {
   readonly core: Mesh;
   readonly light: PointLight | null;
   readonly baseY: number;
+  readonly phase: number;
+}
+
+interface BannerCloth {
+  readonly mesh: Mesh;
+  readonly baseZ: number;
   readonly phase: number;
 }
 
@@ -109,6 +120,7 @@ export function buildFrostspireDetails(materials: WorldMaterials): FrostspireDet
   const ownedMaterials: Array<{ dispose(): void }> = [];
   const ownedTextures: Array<{ dispose(): void }> = [];
   const flames: FrostFlame[] = [];
+  const banners: BannerCloth[] = [];
 
   // 1. Subtle inlaid rune ring marking the playable center circle
   const runeTex = createFrostRuneTexture();
@@ -168,16 +180,17 @@ export function buildFrostspireDetails(materials: WorldMaterials): FrostspireDet
     roughness: 0.9,
     metalness: 0.04,
   });
+  // Warm ember-gold fire braziers for cinematic cold-ice vs warm-fire contrast
   const flameMat = new MeshBasicMaterial({
-    color: new Color('#68d8ff'),
+    color: new Color('#ff8b2c'),
     transparent: true,
-    opacity: 0.82,
+    opacity: 0.88,
     blending: AdditiveBlending,
     depthWrite: false,
     toneMapped: false,
   });
   const coreMat = new MeshBasicMaterial({
-    color: new Color('#e8fbff'),
+    color: new Color('#ffe89e'),
     toneMapped: false,
   });
   ownedMaterials.push(ironMat, brazierStoneMat, flameMat, coreMat);
@@ -220,7 +233,7 @@ export function buildFrostspireDetails(materials: WorldMaterials): FrostspireDet
 
     let light: PointLight | null = null;
     if (pos.light) {
-      light = new PointLight('#7adfff', 2.4, 14, 1.8);
+      light = new PointLight('#ff9944', 3.4, 16, 1.7);
       light.position.set(0, 2.45, 0);
       g.add(light);
     }
@@ -262,6 +275,84 @@ export function buildFrostspireDetails(materials: WorldMaterials): FrostspireDet
     group.add(cg);
   });
 
+  // 4. Wind-swept iron war-banners framing the flanks (outside fighting area)
+  const poleGeo = new CylinderGeometry(0.055, 0.08, 4.9, 6);
+  const crossGeo = new CylinderGeometry(0.04, 0.04, 1.15, 6);
+  const clothGeo = new PlaneGeometry(0.86, 2.6, 1, 6);
+  ownedGeometries.push(poleGeo, crossGeo, clothGeo);
+
+  const bannerMat = new MeshStandardMaterial({
+    color: new Color('#1b3654'),
+    emissive: new Color('#0c2138'),
+    emissiveIntensity: 0.25,
+    roughness: 0.86,
+    metalness: 0.08,
+    side: DoubleSide,
+  });
+  const snowCapMat = new MeshStandardMaterial({
+    color: new Color('#e3f0fb'),
+    roughness: 0.92,
+    metalness: 0.02,
+  });
+  ownedMaterials.push(bannerMat, snowCapMat);
+
+  const bannerSpots = [
+    { x: -13.6, z: -6.2, rotY: 0.42 },
+    { x: 13.6, z: -6.2, rotY: -0.42 },
+    { x: -13.2, z: 3.8, rotY: 0.72 },
+    { x: 13.2, z: 3.8, rotY: -0.72 },
+  ];
+  bannerSpots.forEach((spot, idx) => {
+    const bg = new Group();
+    bg.position.set(spot.x, Math.max(ARENA.ice.topY, snowHeightAt(spot.x, spot.z) - 0.1), spot.z);
+    bg.rotation.y = spot.rotY;
+
+    const pole = new Mesh(poleGeo, ironMat);
+    pole.position.y = 2.45;
+    pole.castShadow = true;
+    bg.add(pole);
+
+    const cross = new Mesh(crossGeo, ironMat);
+    cross.rotation.z = Math.PI / 2;
+    cross.position.set(0, 4.55, 0);
+    bg.add(cross);
+
+    const cloth = new Mesh(clothGeo, bannerMat);
+    cloth.position.set(0, 3.22, 0.05);
+    cloth.castShadow = true;
+    bg.add(cloth);
+    banners.push({ mesh: cloth, baseZ: 0.05, phase: idx * 1.3 });
+    group.add(bg);
+  });
+
+  // 5. Instanced perimeter rubble stones & frost chips (single draw call, clear fighting circle)
+  const rubbleCount = 28;
+  const rubbleGeo = new DodecahedronGeometry(0.45, 0);
+  ownedGeometries.push(rubbleGeo);
+  const rubbleMesh = new InstancedMesh(rubbleGeo, brazierStoneMat, rubbleCount);
+  rubbleMesh.name = 'frostspire-perimeter-rubble';
+  rubbleMesh.receiveShadow = true;
+  const rMat = new Matrix4();
+  const rQuat = new Quaternion();
+  const rPos = new Vector3();
+  const rScale = new Vector3();
+  const rUp = new Vector3(0, 1, 0);
+  for (let i = 0; i < rubbleCount; i += 1) {
+    const a = (i / rubbleCount) * Math.PI * 2 + (i % 3) * 0.11;
+    const rad = 11.4 + ((i * 7) % 5) * 0.95;
+    const rx = Math.cos(a) * rad;
+    const rz = Math.sin(a) * rad;
+    const ry = Math.max(ARENA.ice.topY, snowHeightAt(rx, rz)) - 0.08;
+    const s = 0.55 + ((i * 13) % 7) * 0.14;
+    rQuat.setFromAxisAngle(rUp, i * 1.1);
+    rPos.set(rx, ry, rz);
+    rScale.set(s * 1.2, s * 0.65, s * 0.95);
+    rMat.compose(rPos, rQuat, rScale);
+    rubbleMesh.setMatrixAt(i, rMat);
+  }
+  rubbleMesh.instanceMatrix.needsUpdate = true;
+  group.add(rubbleMesh);
+
   return {
     group,
     update(time: number): void {
@@ -271,7 +362,13 @@ export function buildFrostspireDetails(materials: WorldMaterials): FrostspireDet
         f.mesh.scale.set(1 + flicker * 0.5, 1 + flicker * 1.4, 1 + flicker * 0.5);
         f.mesh.position.y = f.baseY + flicker * 0.18;
         f.core.scale.set(1 + flicker * 0.4, 1 + flicker * 1.1, 1 + flicker * 0.4);
-        if (f.light) f.light.intensity = 2.4 + flicker * 4.2;
+        if (f.light) f.light.intensity = 3.4 + flicker * 5.2;
+      }
+      for (const b of banners) {
+        const sway = Math.sin(time * 2.2 + b.phase) * 0.14 + Math.sin(time * 4.1 + b.phase * 1.3) * 0.05;
+        b.mesh.rotation.x = 0.12 + sway;
+        b.mesh.rotation.y = sway * 0.45;
+        b.mesh.position.z = b.baseZ + sway * 0.15;
       }
     },
     setShadowsEnabled(enabled: boolean): void {
