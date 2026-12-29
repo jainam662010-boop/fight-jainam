@@ -19,6 +19,7 @@ import { Bursts, CameraFeel, HitStop } from '../feel/GameFeel';
 import { CombatHud } from '../ui/CombatHud';
 import { DevDashboard, type DevSettings } from '../ui/DevDashboard';
 import { Hud } from '../ui/Hud';
+import { mountCharacterSelect, type CharacterSelectHandle, type Fighter } from '../ui/CharacterSelect';
 import { MenuOverlay } from '../ui/MenuOverlay';
 import { TouchControls } from '../ui/TouchControls';
 import { ArenaWorld } from '../world/ArenaWorld';
@@ -88,6 +89,11 @@ export class ArenaApp {
   private koBanner: HTMLDivElement | null = null;
   private koWinner: 'p1' | 'p2' | null = null;
   private koElapsed = 0;
+  private charSelect: CharacterSelectHandle | null = null;
+  private selectPreviewId: Fighter['id'] = 'p1';
+  private selectLocalLocked = false;
+  private selectRemoteLocked = false;
+  private selectOnline = false;
   private readonly cineTop: HTMLDivElement;
   private readonly cineBot: HTMLDivElement;
   private countdownEl: HTMLDivElement | null = null;
@@ -201,9 +207,7 @@ export class ArenaApp {
     this.menu = new MenuOverlay(elements.hudRoot, {
       onStartLocal: (mapId) => {
         this.setMap(mapId);
-        this.resetMatch();
-        this.startIntroSweep();
-        this.startCountdown();
+        this.openCharacterSelect(false);
       },
       onSelectMap: (mapId) => this.setMap(mapId),
       onSelectFighter: (fighter) => {
@@ -263,14 +267,26 @@ export class ArenaApp {
       const loading = status === 'hosting' || status === 'connecting';
       this.menu.setRoomStatus(message, loading);
       if (status === 'connected') {
-        this.resetMatch();
         this.onSkipIntro();
         this.menu.show('hidden');
+        this.openCharacterSelect(true);
       } else if (status === 'disconnected') {
+        this.closeCharacterSelect(false);
         this.koBanner?.remove();
         this.koBanner = null;
         this.menu.setRoomStatus(message, false);
         this.menu.show('disconnect');
+      }
+    });
+    this.network.onRemotePick((id, locked) => {
+      this.charSelect?.setOpponent(id);
+      if (locked) {
+        this.selectRemoteLocked = true;
+        if (this.selectLocalLocked) {
+          this.closeCharacterSelect(true);
+        } else {
+          this.charSelect?.setStatus('Opponent locked in — choose your fighter!');
+        }
       }
     });
     this.network.onRemoteInput((cmd) => {
@@ -497,7 +513,88 @@ export class ArenaApp {
     }
   }
 
+  private applyFighterPick(id: Fighter['id']): void {
+    if (id === 'silva') {
+      this.stageChars.combat.p1Archetype = 'silva';
+      this.setLocalPlayerSide('p1');
+      this.combatHud.setLocalPlayer('p1', 'SILVA');
+      void this.stageChars.p1.swapModel('assets/models/characters/p3_fate_knight_packed.glb');
+    } else if (id === 'p1') {
+      this.stageChars.combat.p1Archetype = 'paladin';
+      this.setLocalPlayerSide('p1');
+      this.combatHud.setLocalPlayer('p1', 'PALADIN');
+      void this.stageChars.p1.swapModel('assets/models/characters/p1_paladin_packed.glb');
+    } else {
+      this.setLocalPlayerSide('p2');
+    }
+  }
+
+  private openCharacterSelect(online: boolean): void {
+    this.closeCharacterSelect(false);
+    this.selectOnline = online;
+    this.selectLocalLocked = false;
+    this.selectRemoteLocked = false;
+    this.paused = true;
+    this.input.detach();
+    this.input.setTouchMove(0, 0);
+    this.input.setTouchGuard(false);
+    this.input.setTouchRun(false);
+    this.onSkipIntro();
+    this.charSelect = mountCharacterSelect(this.elements.hudRoot, {
+      seconds: online ? 30 : 0,
+      initialId: this.localPlayer === 'p2' ? 'p2' : this.stageChars.combat.p1Archetype === 'silva' ? 'silva' : 'p1',
+      onPreview: (id) => {
+        this.selectPreviewId = id;
+        const showP2 = id === 'p2';
+        this.stageChars.p1.root.visible = !showP2;
+        this.stageChars.p2.root.visible = showP2;
+        if (id === 'silva') {
+          this.stageChars.combat.p1Archetype = 'silva';
+          void this.stageChars.p1.swapModel('assets/models/characters/p3_fate_knight_packed.glb');
+        } else if (id === 'p1') {
+          this.stageChars.combat.p1Archetype = 'paladin';
+          void this.stageChars.p1.swapModel('assets/models/characters/p1_paladin_packed.glb');
+        }
+        const rig = showP2 ? this.stageChars.p2 : this.stageChars.p1;
+        rig.player.playState('idle');
+        if (this.selectOnline) this.network.sendPick(id, false);
+      },
+      onLock: (id) => {
+        this.selectLocalLocked = true;
+        this.applyFighterPick(id);
+        this.sound.unlock();
+        this.sound.play('parry', 0.8);
+        if (this.selectOnline) {
+          this.network.sendPick(id, true);
+          if (this.selectRemoteLocked) {
+            this.closeCharacterSelect(true);
+          } else {
+            this.charSelect?.setStatus('Waiting for opponent to lock in…');
+          }
+        } else {
+          this.closeCharacterSelect(true);
+        }
+      },
+    });
+  }
+
+  private closeCharacterSelect(startMatch: boolean): void {
+    if (!this.charSelect) return;
+    this.charSelect.destroy();
+    this.charSelect = null;
+    this.stageChars.p1.root.visible = true;
+    this.stageChars.p2.root.visible = true;
+    this.input.attach();
+    this.paused = false;
+    if (startMatch) {
+      this.resetMatch();
+      if (!this.selectOnline) this.startIntroSweep();
+      this.startCountdown();
+    }
+  }
+
   private returnToMainMenu(): void {
+    this.closeCharacterSelect(false);
     if (this.network.role !== 'local') {
       this.network.sendLeave();
     }
@@ -613,7 +710,7 @@ export class ArenaApp {
     }
     if (this.isDragging && Math.hypot(e.clientX - this.pointerDownX, e.clientY - this.pointerDownY) < 6) {
       this.sound.unlock();
-      if (this.pointerDownBtn === 0 && !this.paused && !this.koWinner && !this.introActive && !this.menu.isOpen) {
+      if (this.pointerDownBtn === 0 && !this.paused && !this.koWinner && !this.introActive && !this.menu.isOpen && !this.charSelect) {
         // Mouse click always feeds the local player's input slot ('p1')!
         this.input.queueAction('p1', 'light');
       }
@@ -709,6 +806,7 @@ export class ArenaApp {
     window.removeEventListener('pointerup', this.onPointerUp);
     this.elements.stage.removeEventListener('wheel', this.onWheel);
     this.elements.stage.removeEventListener('contextmenu', this.onContextMenu);
+    this.closeCharacterSelect(false);
     this.input.detach();
     this.network.dispose();
     this.sound.dispose();
@@ -938,8 +1036,18 @@ export class ArenaApp {
       }
     }
 
-    // Character preview shot or mouse-orbit action camera
-    if (this.dev.current.cameraPreview) {
+    // Character select turntable OR preview shot OR mouse-orbit action camera
+    if (this.charSelect) {
+      const c = this.selectPreviewId === 'p2' ? this.stageChars.p2 : this.stageChars.p1;
+      const angle = this.sceneTime * 0.42;
+      c.player.update(rawDelta);
+      this.camera.camera.position.set(
+        c.root.position.x + Math.sin(angle) * 4.4,
+        c.root.position.y + 1.85,
+        c.root.position.z + Math.cos(angle) * 4.4,
+      );
+      this.camera.camera.lookAt(c.root.position.x, c.root.position.y + 1.15, c.root.position.z);
+    } else if (this.dev.current.cameraPreview) {
       const c = this.stageChars.getActive();
       const angle = this.sceneTime * 0.25;
       this.camera.camera.position.set(

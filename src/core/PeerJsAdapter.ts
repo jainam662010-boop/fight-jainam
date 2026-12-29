@@ -16,6 +16,7 @@ export type NetworkStatus =
 type NetMessage =
   | { readonly type: 'input'; readonly cmd: PlayerInputCommand }
   | { readonly type: 'snapshot'; readonly snapshot: MatchSimSnapshot }
+  | { readonly type: 'pick'; readonly id: string; readonly locked: boolean }
   | { readonly type: 'rematch' }
   | { readonly type: 'leave' }
   | { readonly type: 'full' }
@@ -43,6 +44,7 @@ export class PeerJsAdapter implements GameNetworkAdapter {
   private conn: DataConnection | null = null;
   private remoteInputHandler: ((cmd: PlayerInputCommand) => void) | null = null;
   private remoteSnapshotHandler: ((snapshot: MatchSimSnapshot) => void) | null = null;
+  private remotePickHandler: ((id: string, locked: boolean) => void) | null = null;
   private remoteRematchHandler: (() => void) | null = null;
   private remoteLeaveHandler: (() => void) | null = null;
   private statusHandler: ((status: NetworkStatus, message: string) => void) | null = null;
@@ -190,6 +192,8 @@ export class PeerJsAdapter implements GameNetworkAdapter {
         this.remoteInputHandler?.(sanitizeCommand(msg.cmd));
       } else if (msg.type === 'snapshot' && this._role === 'guest') {
         this.remoteSnapshotHandler?.(msg.snapshot);
+      } else if (msg.type === 'pick') {
+        this.remotePickHandler?.(msg.id, msg.locked);
       } else if (msg.type === 'rematch') {
         this.remoteRematchHandler?.();
       } else if (msg.type === 'leave') {
@@ -234,6 +238,10 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     }
   }
 
+  sendPick(id: string, locked: boolean): void {
+    this.send({ type: 'pick', id, locked });
+  }
+
   sendRematch(): void {
     this.send({ type: 'rematch' });
   }
@@ -248,6 +256,10 @@ export class PeerJsAdapter implements GameNetworkAdapter {
 
   onRemoteSnapshot(handler: (snapshot: MatchSimSnapshot) => void): void {
     this.remoteSnapshotHandler = handler;
+  }
+
+  onRemotePick(handler: (id: string, locked: boolean) => void): void {
+    this.remotePickHandler = handler;
   }
 
   onRemoteRematch(handler: () => void): void {
