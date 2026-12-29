@@ -1,0 +1,19 @@
+export const QUICKMATCH_SLOTS = [
+  'frostspire-quickmatch-slot-1',
+  'frostspire-quickmatch-slot-2',
+  'frostspire-quickmatch-slot-3',
+  'frostspire-quickmatch-slot-4',
+] as const;
+
+/**
+ * Returns the next quick-match slot index when the current slot is already in a match,
+ * or null once every slot has been tried.
+ */
+export function nextQuickMatchSlot(currentIndex: number, totalSlots: number = QUICKMATCH_SLOTS.length): number | null {
+  const next = currentIndex + 1;
+  return next >= 0 && next < totalSlots ? next : null;
+}
+
+export function getQuickMatchSlotId(index: number): string {
+  return QUICKMATCH_SLOTS[index] ?? QUICKMATCH_SLOTS[0];
+}

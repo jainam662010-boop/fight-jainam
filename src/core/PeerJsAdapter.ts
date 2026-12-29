@@ -6,6 +6,7 @@ import {
   isForceRelayEnabled,
   readSavedTurnConfig,
 } from './iceConfig';
+import { getQuickMatchSlotId, nextQuickMatchSlot } from './onlineReliability';
 import { sanitizeCommand, type PlayerInputCommand } from './InputCommand';
 import type { MatchSimSnapshot } from './SimulationState';
 
@@ -32,7 +33,6 @@ type NetMessage =
   | { readonly type: 'bg'; readonly hidden: boolean };
 
 const ROOM_PREFIX = 'frostspire-arena-';
-const QUICKMATCH_ID = 'frostspire-quickmatch-slot-1';
 const CONNECT_TIMEOUT_MS = 20000;
 
 function makePeerConfig() {
@@ -68,6 +68,7 @@ export class PeerJsAdapter implements GameNetworkAdapter {
   private readonly debugLines: string[] = [];
   private debugStartMs = Date.now();
   private _role: NetworkRole = 'local';
+  private quickMatchSlotIndex: number | null = null;
   private connectTimer: number | null = null;
   private statusTickTimer: number | null = null;
   private connectStartMs = 0;
@@ -181,18 +182,21 @@ export class PeerJsAdapter implements GameNetworkAdapter {
 
   /**
    * Real 2-player quick matchmaking with zero backend server:
-   * - First player claims QUICKMATCH_ID and waits up to 14s.
-   * - Second player hits 'unavailable-id' and immediately dials QUICKMATCH_ID as guest.
-   * - If no second player arrives in 14s, emits 'no-match' ("No player available right now").
+   * - Rotates across QUICKMATCH_SLOTS (1..4) so multiple matches can run simultaneously.
+   * - First player claims the slot and waits up to 14s.
+   * - Second player hits 'unavailable-id' and dials that slot as guest.
+   * - If that slot is already in a match ('full'), automatically advances to the next slot.
    */
-  quickMatch(): void {
+  quickMatch(slotIndex = 0): void {
     this.dispose();
+    const slotId = getQuickMatchSlotId(slotIndex);
+    this.quickMatchSlotIndex = slotIndex;
     this._role = 'host';
     this.connectStartMs = Date.now();
-    this.resetLog(`QUICKMATCH claim=${QUICKMATCH_ID}`);
+    this.resetLog(`QUICKMATCH claim=${slotId} (slot ${slotIndex + 1})`);
     this.emitStatus('searching', 'Looking for an opponent…');
 
-    const peer = new Peer(QUICKMATCH_ID, makePeerConfig());
+    const peer = new Peer(slotId, makePeerConfig());
     this.peer = peer;
     document.addEventListener('visibilitychange', this.onVisibility);
 
@@ -230,7 +234,8 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     peer.on('error', (err) => {
       this.log(`qm peer.error type=${err.type} msg=${err.message}`);
       if (err.type === 'unavailable-id') {
-        // Another player is already waiting in the queue — immediately connect to them as guest!
+        // Another player is already using this slot — dial them as guest.
+        // If they are already in a match, wireConnection() receives 'full' and rotates to the next slot!
         this.clearTimer();
         try {
           peer.destroy();
@@ -251,8 +256,8 @@ export class PeerJsAdapter implements GameNetworkAdapter {
         }, CONNECT_TIMEOUT_MS);
 
         guestPeer.on('open', (id) => {
-          this.log(`qm guest peer.open id=${id} -> dial ${QUICKMATCH_ID}`);
-          const conn = guestPeer.connect(QUICKMATCH_ID, { reliable: true });
+          this.log(`qm guest peer.open id=${id} -> dial ${slotId}`);
+          const conn = guestPeer.connect(slotId, { reliable: true });
           this.conn = conn;
           this.wireConnection(conn);
         });
@@ -443,6 +448,14 @@ export class PeerJsAdapter implements GameNetworkAdapter {
         this.emitStatus('disconnected', 'Opponent left the match.');
       } else if (msg.type === 'full') {
         this.clearTimer();
+        if (this.quickMatchSlotIndex !== null) {
+          const next = nextQuickMatchSlot(this.quickMatchSlotIndex);
+          if (next !== null) {
+            this.log(`qm slot ${this.quickMatchSlotIndex + 1} busy — rotating to slot ${next + 1}`);
+            this.quickMatch(next);
+            return;
+          }
+        }
         this.emitStatus('full', 'That room is already full (1v1 only).');
         this.dispose();
       } else if (msg.type === 'bg') {
@@ -536,6 +549,7 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     }
     this.conn = null;
     this.peer = null;
+    this.quickMatchSlotIndex = null;
     this._role = 'local';
   }
 }
