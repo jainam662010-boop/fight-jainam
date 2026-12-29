@@ -112,10 +112,18 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     this.debugStartMs = Date.now();
     this.debugLines.length = 0;
     const cfg = makePeerConfig().config;
-    const turnOn = hasTurnServer(cfg.iceServers ?? []);
+    const servers = cfg.iceServers ?? [];
+    const turnOn = hasTurnServer(servers);
+    const turnUrls = servers
+      .flatMap((s) => (Array.isArray(s.urls) ? s.urls : [s.urls]))
+      .filter((u) => /^turns?:/i.test(u));
+    const build = typeof __BUILD_VERSION__ === 'string' ? __BUILD_VERSION__ : 'dev';
     this.log(
-      `START ${label} (ua=${/Android|iPhone|iPad/i.test(navigator.userAgent) ? 'mobile' : 'desktop'} turn=${turnOn ? 'YES' : 'NO'} policy=${cfg.iceTransportPolicy ?? 'all'})`,
+      `START ${label} (build=${build} ua=${/Android|iPhone|iPad/i.test(navigator.userAgent) ? 'mobile' : 'desktop'} turn=${turnOn ? 'YES' : 'NO'} turnUrls=${turnUrls.length} policy=${cfg.iceTransportPolicy ?? 'all'})`,
     );
+    if (turnUrls.length > 0) {
+      this.log(`TURN urls=${turnUrls.join(',')}`);
+    }
   }
 
   private log(msg: string): void {
@@ -410,20 +418,30 @@ export class PeerJsAdapter implements GameNetworkAdapter {
       const pc = (conn as unknown as { peerConnection?: RTCPeerConnection }).peerConnection;
       if (!pc) return false;
       this.log(`pc ready sig=${pc.signalingState} ice=${pc.iceConnectionState} gather=${pc.iceGatheringState}`);
+      const candCounts = { host: 0, srflx: 0, relay: 0, errors: 0 };
       pc.addEventListener('signalingstatechange', () => {
         this.log(`pc.signalingState=${pc.signalingState}`);
       });
+      pc.addEventListener('icecandidateerror', (ev) => {
+        const err = ev as RTCPeerConnectionIceErrorEvent;
+        candCounts.errors += 1;
+        this.log(`ice.error code=${err.errorCode} url=${err.url || '(none)'} text=${err.errorText || ''}`);
+      });
       pc.addEventListener('icecandidate', (ev) => {
         if (ev.candidate) {
-          this.log(`ice.cand type=${ev.candidate.type ?? '?'} proto=${ev.candidate.protocol ?? '?'} addr=${ev.candidate.address ?? 'hidden'}`);
+          const t = ev.candidate.type ?? '?';
+          if (t === 'host' || t === 'srflx' || t === 'relay') candCounts[t] += 1;
+          this.log(`ice.cand type=${t} proto=${ev.candidate.protocol ?? '?'} addr=${ev.candidate.address ?? 'hidden'}`);
         } else {
-          this.log('ice.cand END (gathering complete)');
+          this.log(`ice.cand END (host=${candCounts.host} srflx=${candCounts.srflx} relay=${candCounts.relay} errors=${candCounts.errors})`);
         }
       });
       pc.addEventListener('icegatheringstatechange', () => {
         this.log(`pc.iceGatheringState=${pc.iceGatheringState}`);
         if (pc.iceGatheringState === 'gathering') {
           this.emitStatus('connecting', 'Gathering network routes (ICE)…');
+        } else if (pc.iceGatheringState === 'complete') {
+          this.log(`ICE SUMMARY: host=${candCounts.host} srflx=${candCounts.srflx} relay=${candCounts.relay} errors=${candCounts.errors}`);
         }
       });
       pc.addEventListener('connectionstatechange', () => {

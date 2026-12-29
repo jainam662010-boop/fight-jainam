@@ -385,6 +385,12 @@ export class ArenaApp {
     this.cineBot.className = 'cine-bar cine-bar--bot';
     elements.hudRoot.appendChild(this.cineTop);
     elements.hudRoot.appendChild(this.cineBot);
+    const buildBadge = document.createElement('div');
+    buildBadge.dataset.buildVersion = typeof __BUILD_VERSION__ === 'string' ? __BUILD_VERSION__ : 'dev';
+    buildBadge.textContent = `Build ${buildBadge.dataset.buildVersion}`;
+    buildBadge.style.cssText =
+      'position:fixed;left:max(8px,env(safe-area-inset-left));bottom:max(4px,env(safe-area-inset-bottom));z-index:60;pointer-events:none;font:600 10px/1 ui-monospace,SFMono-Regular,Consolas,monospace;color:rgba(228,234,242,0.68);background:rgba(10,15,24,0.45);padding:3px 6px;border:1px solid rgba(155,120,74,0.32)';
+    elements.hudRoot.appendChild(buildBadge);
     this.stageChars.combat.onWindup = (ev) => {
       this.sound.unlock();
       if (ev.kind === 'earthshatter') {
