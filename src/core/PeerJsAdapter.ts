@@ -7,7 +7,13 @@ import {
   readSavedTurnConfig,
 } from './iceConfig';
 import type { MapId } from '../arena/maps';
-import { getQuickMatchSlotId, nextQuickMatchSlot, parseSyncedMapId } from './onlineReliability';
+import {
+  getQuickMatchSlotId,
+  HEARTBEAT_INTERVAL_MS,
+  HeartbeatMonitor,
+  nextQuickMatchSlot,
+  parseSyncedMapId,
+} from './onlineReliability';
 import { sanitizeCommand, type PlayerInputCommand } from './InputCommand';
 import type { MatchSimSnapshot } from './SimulationState';
 
@@ -33,6 +39,8 @@ type NetMessage =
   | { readonly type: 'match_reset' }
   | { readonly type: 'leave' }
   | { readonly type: 'full' }
+  | { readonly type: 'ping'; readonly t: number }
+  | { readonly type: 'pong'; readonly t: number }
   | { readonly type: 'bg'; readonly hidden: boolean };
 
 const ROOM_PREFIX = 'frostspire-arena-';
@@ -76,6 +84,8 @@ export class PeerJsAdapter implements GameNetworkAdapter {
   private quickMatchSlotIndex: number | null = null;
   private connectTimer: number | null = null;
   private statusTickTimer: number | null = null;
+  private heartbeatTimer: number | null = null;
+  private readonly heartbeat = new HeartbeatMonitor();
   private connectStartMs = 0;
   private readonly onVisibility = (): void => {
     this.send({ type: 'bg', hidden: document.hidden });
@@ -130,6 +140,10 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     if (this.statusTickTimer !== null) {
       window.clearInterval(this.statusTickTimer);
       this.statusTickTimer = null;
+    }
+    if (this.heartbeatTimer !== null) {
+      window.clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
     }
   }
 
@@ -373,6 +387,18 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     conn.on('open', () => {
       this.log('conn.open (DataChannel READY)');
       this.clearTimer();
+      this.heartbeat.start(Date.now());
+      this.heartbeatTimer = window.setInterval(() => {
+        if (!this.conn?.open) return;
+        const now = Date.now();
+        if (this.heartbeat.isTimedOut(now)) {
+          this.log('heartbeat timeout (>6s silent)');
+          this.clearTimer();
+          this.emitStatus('disconnected', 'Opponent connection timed out.');
+          return;
+        }
+        this.send({ type: 'ping', t: now });
+      }, HEARTBEAT_INTERVAL_MS);
       const pc = (conn as unknown as { peerConnection?: RTCPeerConnection }).peerConnection;
       this.emitStatus('connected', 'Connected! Checking route…');
       reportSelectedPair(pc);
@@ -437,6 +463,15 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     conn.on('data', (raw) => {
       const msg = raw as NetMessage | null;
       if (!msg || typeof msg !== 'object' || !('type' in msg)) return;
+      this.heartbeat.recordMessage(Date.now());
+      if (msg.type === 'ping') {
+        this.send({ type: 'pong', t: msg.t });
+        return;
+      }
+      if (msg.type === 'pong') {
+        this.heartbeat.recordPong(msg.t, Date.now());
+        return;
+      }
       if (msg.type === 'input' && this._role === 'host') {
         this.remoteInputHandler?.(sanitizeCommand(msg.cmd));
       } else if (msg.type === 'snapshot' && this._role === 'guest') {

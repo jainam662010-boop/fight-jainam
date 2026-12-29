@@ -49,3 +49,37 @@ export class RematchCoordinator {
     this.remoteAccepted = false;
   }
 }
+
+export const HEARTBEAT_INTERVAL_MS = 2000;
+export const HEARTBEAT_TIMEOUT_MS = 6000;
+
+/** App-level heartbeat tracker to detect silently killed phone tabs. */
+export class HeartbeatMonitor {
+  lastSeenMs = 0;
+  rttMs: number | null = null;
+  private readonly timeoutMs: number;
+
+  constructor(timeoutMs: number = HEARTBEAT_TIMEOUT_MS) {
+    this.timeoutMs = timeoutMs;
+  }
+
+  start(nowMs: number): void {
+    this.lastSeenMs = nowMs;
+    this.rttMs = null;
+  }
+
+  recordMessage(nowMs: number): void {
+    this.lastSeenMs = nowMs;
+  }
+
+  recordPong(sentAtMs: number, nowMs: number): number | null {
+    this.lastSeenMs = nowMs;
+    if (!Number.isFinite(sentAtMs) || nowMs < sentAtMs) return this.rttMs;
+    this.rttMs = Math.round(nowMs - sentAtMs);
+    return this.rttMs;
+  }
+
+  isTimedOut(nowMs: number): boolean {
+    return this.lastSeenMs > 0 && nowMs - this.lastSeenMs > this.timeoutMs;
+  }
+}

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   getQuickMatchSlotId,
+  HEARTBEAT_TIMEOUT_MS,
+  HeartbeatMonitor,
   nextQuickMatchSlot,
   parseSyncedMapId,
   QUICKMATCH_SLOTS,
@@ -39,5 +41,20 @@ describe('onlineReliability - O5 rematch coordinator', () => {
     expect(rematch.acceptRemote()).toBe(true);
     rematch.reset();
     expect(rematch.isReady()).toBe(false);
+  });
+});
+
+describe('onlineReliability - O6 heartbeat monitor', () => {
+  it('computes RTT on pong and times out after >6s of silence', () => {
+    const hb = new HeartbeatMonitor();
+    hb.start(1000);
+    expect(hb.isTimedOut(1000 + HEARTBEAT_TIMEOUT_MS)).toBe(false);
+    expect(hb.isTimedOut(1000 + HEARTBEAT_TIMEOUT_MS + 1)).toBe(true);
+
+    expect(hb.recordPong(2000, 2064)).toBe(64);
+    expect(hb.rttMs).toBe(64);
+    expect(hb.isTimedOut(2064 + 3000)).toBe(false);
+    hb.recordMessage(6000);
+    expect(hb.isTimedOut(6000 + HEARTBEAT_TIMEOUT_MS)).toBe(false);
   });
 });
