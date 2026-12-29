@@ -4,6 +4,7 @@ import {
   Group,
   Mesh,
   MeshBasicMaterial,
+  OctahedronGeometry,
   PointLight,
   RingGeometry,
   SphereGeometry,
@@ -11,6 +12,7 @@ import {
 } from 'three';
 import { COMBAT_TIMINGS, GAME_CHARACTERS } from '../config/gameConfig';
 import type { CharacterRig } from '../characters/CharacterRig';
+import { CombatVfxPool } from '../vfx/CombatVfxPool';
 import { EarthshatterVfx } from '../vfx/EarthshatterVfx';
 
 export interface FighterStats {
@@ -115,14 +117,12 @@ export class CombatSystem {
   private readonly projectiles: Projectile[] = [];
 
   private readonly ringGeo = new RingGeometry(0.84, 1.0, 40);
-  private readonly mandalaHexGeo = new RingGeometry(0.68, 0.78, 6);
-  private readonly mandalaTriGeo = new RingGeometry(0.35, 0.48, 3);
-  private readonly slashArcGeo = new RingGeometry(1.1, 2.35, 24, 1, -Math.PI * 0.42, Math.PI * 0.84);
-  private readonly sphereGeo = new SphereGeometry(0.32, 14, 10);
+  private readonly boltGeo = new OctahedronGeometry(0.32, 0);
   private readonly trailGeo = new SphereGeometry(0.22, 10, 8);
   private readonly flashLight = new PointLight('#ffaa55', 0, 14, 1.8);
   private readonly swordPosScratch = new Vector3();
   private readonly earthVfx: EarthshatterVfx;
+  readonly vfx: CombatVfxPool;
   private quickSlashCd = 0;
   private pendingSlash: { timer: number; groundY: number } | null = null;
 
@@ -132,7 +132,8 @@ export class CombatSystem {
     this.p2 = this.makeStats();
     const isMobile = typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)').matches ?? false);
     this.earthVfx = new EarthshatterVfx(isMobile);
-    this.group.add(this.flashLight, this.earthVfx.group);
+    this.vfx = new CombatVfxPool(isMobile);
+    this.group.add(this.flashLight, this.earthVfx.group, this.vfx.group);
   }
 
   private flareLight(x: number, y: number, z: number, color: string, intensity = 16): void {
@@ -142,21 +143,8 @@ export class CombatSystem {
   }
 
   private spawnSlashArc(rig: CharacterRig, groundY: number, color: string, scale = 1.0): void {
-    const mat = new MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.92,
-      side: DoubleSide,
-      blending: AdditiveBlending,
-      depthWrite: false,
-    });
-    const mesh = new Mesh(this.slashArcGeo, mat);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.rotation.z = rig.locomotion.facingAngle - Math.PI / 2;
-    mesh.position.set(rig.root.position.x, groundY + 1.12, rig.root.position.z);
-    mesh.scale.setScalar(scale);
-    this.group.add(mesh);
-    this.waves.push({ mesh, mat, elapsed: 0, duration: 0.24, maxRadius: scale * 1.35 });
+    const colorA = color === '#ffcf54' ? '#fff4cc' : '#ffffff';
+    this.vfx.spawnSlash(rig.root.position.x, groundY + 1.12, rig.root.position.z, rig.locomotion.facingAngle, colorA, color, scale);
   }
 
   /** Fast melee sword slash with wind-up -> exact contact-frame damage. */
@@ -197,6 +185,7 @@ export class CombatSystem {
     this.pendingSlash = null;
     this.flashLight.intensity = 0;
     this.earthVfx.reset();
+    this.vfx.reset();
     for (const t of this.telegraphs) {
       this.group.remove(t.mesh);
       t.mat.dispose();
@@ -232,28 +221,7 @@ export class CombatSystem {
 
   /** Spawn a glowing Doctor Strange / Doctor Fate rotating sacred mandala ring. */
   private spawnFateMandala(x: number, y: number, z: number, facingAngle: number, radius = 1.65): void {
-    const g = new Group();
-    g.position.set(x, y, z);
-    g.rotation.y = facingAngle;
-    const mat = new MeshBasicMaterial({
-      color: '#ffd055',
-      transparent: true,
-      opacity: 0.92,
-      side: DoubleSide,
-      blending: AdditiveBlending,
-      depthWrite: false,
-    });
-    const outer = new Mesh(this.ringGeo, mat);
-    outer.scale.setScalar(radius);
-    const inner = new Mesh(this.ringGeo, mat);
-    inner.scale.setScalar(radius * 0.62);
-    const hex = new Mesh(this.mandalaHexGeo, mat);
-    hex.scale.setScalar(radius);
-    const tri = new Mesh(this.mandalaTriGeo, mat);
-    tri.scale.setScalar(radius);
-    g.add(outer, inner, hex, tri);
-    this.group.add(g);
-    this.cracks.push({ group: g, mat, elapsed: 0, duration: 0.92, spin: true });
+    this.vfx.spawnMandala(x, y, z, facingAngle, '#fff4cc', '#e5a42c', radius, 0.85);
   }
 
   /** Trigger Earthshatter (Paladin) or Doctor Strange / Steel Magic Mandala Volley (Silva Stone)! */
@@ -273,8 +241,9 @@ export class CombatSystem {
       this.flareLight(mx, groundY + 1.2, mz, '#ffcf54', 24);
       // Launch golden Steel Magic Ankh bolt straight ahead!
       const bMat = new MeshBasicMaterial({ color: '#ffdd66' });
-      const tMat = new MeshBasicMaterial({ color: '#8beeff', transparent: true, opacity: 0.72, blending: AdditiveBlending, depthWrite: false });
-      const mesh = new Mesh(this.sphereGeo, bMat);
+      const tMat = new MeshBasicMaterial({ color: '#5eeaff', transparent: true, opacity: 0.72, blending: AdditiveBlending, depthWrite: false });
+      const mesh = new Mesh(this.boltGeo, bMat);
+      mesh.scale.set(0.85, 0.85, 1.85);
       const trail = new Mesh(this.trailGeo, tMat);
       mesh.position.set(mx, groundY + 1.25, mz);
       trail.position.copy(mesh.position);
@@ -349,15 +318,19 @@ export class CombatSystem {
     const dirZ = dz / len;
     p2.locomotion.facingAngle = Math.atan2(dirX, dirZ);
 
-    const mat = new MeshBasicMaterial({ color: '#c80f32', transparent: true, opacity: 0.96 });
-    const tmat = new MeshBasicMaterial({ color: '#ff3355', transparent: true, opacity: 0.55 });
-    const mesh = new Mesh(this.sphereGeo, mat);
+    const mat = new MeshBasicMaterial({ color: '#ff3355', transparent: true, opacity: 0.98 });
+    const tmat = new MeshBasicMaterial({ color: '#ff758f', transparent: true, opacity: 0.6, blending: AdditiveBlending, depthWrite: false });
+    const mesh = new Mesh(this.boltGeo, mat);
+    mesh.scale.set(0.8, 0.8, 1.75);
     const trail = new Mesh(this.trailGeo, tmat);
     const sx = p2.root.position.x + dirX * 0.8;
     const sz = p2.root.position.z + dirZ * 0.8;
     const sy = p2.root.position.y + 1.45;
     mesh.position.set(sx, sy, sz);
+    mesh.rotation.y = Math.atan2(dirX, dirZ);
     trail.position.set(sx - dirX * 0.35, sy, sz - dirZ * 0.35);
+    this.vfx.spawnRing(sx, sy, sz, '#ffd0d9', '#ff1f4b', 0.25, 1.35, 0.34, 0.88, Math.atan2(dirX, dirZ));
+    this.vfx.spawnShards(sx, sy, sz, '#ff4d6d', '#c80f32', 6, 0.55, p2.root.position.y);
     this.group.add(mesh, trail);
 
     this.projectiles.push({
@@ -424,19 +397,8 @@ export class CombatSystem {
   }
 
   private spawnShockwave(x: number, y: number, z: number, color: string, maxRadius: number): void {
-    const mat = new MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.9,
-      side: DoubleSide,
-      depthWrite: false,
-    });
-    const mesh = new Mesh(this.ringGeo, mat);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(x, y + 0.08, z);
-    mesh.scale.setScalar(0.5);
-    this.group.add(mesh);
-    this.waves.push({ mesh, mat, elapsed: 0, duration: 0.45, maxRadius });
+    const core = color === '#ffcf54' ? '#fff4cc' : '#ffffff';
+    this.vfx.spawnRing(x, y + 0.08, z, core, color, 0.45, maxRadius, 0.46, 0.92);
   }
 
   private applyDamage(
@@ -469,6 +431,7 @@ export class CombatSystem {
   update(delta: number, p1Rig: CharacterRig, p2Rig: CharacterRig): void {
     const dt = Math.min(delta, 0.1);
     this.earthVfx.update(dt, p1Rig.sockets.handR);
+    this.vfx.update(dt);
     this.quickSlashCd = Math.max(0, this.quickSlashCd - dt);
     if (this.pendingSlash) {
       this.pendingSlash.timer -= dt;
@@ -477,18 +440,18 @@ export class CombatSystem {
         this.pendingSlash = null;
         if (!this.koWinner) {
           if (this.p1Archetype === 'silva') {
-            // Distinct Dr. Fate / Steel Magic dual crescent + mini golden Mandala on every slash!
-            this.spawnSlashArc(p1Rig, groundY, '#ffcf54', 1.25);
-            this.spawnSlashArc(p1Rig, groundY + 0.14, '#7beeff', 0.95);
+            // Distinct Dr. Fate / Steel Magic dual crescent + mini golden Mandala + gold/cyan shards!
+            this.vfx.spawnSlash(p1Rig.root.position.x, groundY + 1.12, p1Rig.root.position.z, p1Rig.locomotion.facingAngle, '#fff4cc', '#ffd06b', 1.32, 0.18);
+            this.vfx.spawnSlash(p1Rig.root.position.x, groundY + 1.24, p1Rig.root.position.z, p1Rig.locomotion.facingAngle, '#e8fbff', '#5eeaff', 1.05, -0.2);
             this.spawnFateMandala(
               p1Rig.root.position.x + Math.sin(p1Rig.locomotion.facingAngle) * 1.45,
               groundY + 1.15,
               p1Rig.root.position.z + Math.cos(p1Rig.locomotion.facingAngle) * 1.45,
               p1Rig.locomotion.facingAngle,
-              0.78,
+              0.82,
             );
           } else {
-            this.spawnSlashArc(p1Rig, groundY, '#ffe4a8', 1.15);
+            this.spawnSlashArc(p1Rig, groundY, '#5ec8ff', 1.22);
           }
           const dx = p2Rig.root.position.x - p1Rig.root.position.x;
           const dz = p2Rig.root.position.z - p1Rig.root.position.z;
@@ -498,7 +461,9 @@ export class CombatSystem {
             const nz = dist > 0.01 ? dz / dist : Math.cos(p1Rig.locomotion.facingAngle);
             p2Rig.applyKnockback(nx * 4.8, nz * 4.8);
             this.applyDamage(this.p2, 12, '-12 SLASH', p2Rig, p1Rig, 'p2', 'p1');
-            this.flareLight(p2Rig.root.position.x, groundY + 0.9, p2Rig.root.position.z, '#ffdd88', 16);
+            const hitColor = this.p1Archetype === 'silva' ? '#ffd06b' : '#7beeff';
+            this.vfx.spawnShards(p2Rig.root.position.x, groundY + 1.0, p2Rig.root.position.z, '#ffffff', hitColor, 10, 0.9, groundY);
+            this.flareLight(p2Rig.root.position.x, groundY + 0.9, p2Rig.root.position.z, hitColor, 18);
             this.onImpact?.({ kind: 'slash', x: p2Rig.root.position.x, y: groundY + 1.0, z: p2Rig.root.position.z });
           }
         }
@@ -564,10 +529,13 @@ export class CombatSystem {
             this.applyDamage(this.p2, COMBAT_TIMINGS.earthshatterDamage, `-${COMBAT_TIMINGS.earthshatterDamage} SHATTER`, p2Rig, p1Rig, 'p2', 'p1');
           }
         } else {
-          this.spawnShockwave(t.x, t.y, t.z, '#ff2b55', t.radius * 1.12);
-          this.spawnShockwave(t.x, t.y + 0.05, t.z, '#ff9bb0', t.radius * 1.45);
-          this.spawnShockwave(t.x, t.y + 0.12, t.z, '#ff1a40', t.radius * 1.9);
-          this.flareLight(t.x, t.y, t.z, '#ff2255', 26);
+          // Brute Telekinetic Pulse: dual GLSL shockwaves + erupting crimson spires + flying shards!
+          this.spawnShockwave(t.x, t.y, t.z, '#ff2b55', t.radius * 1.25);
+          this.spawnShockwave(t.x, t.y + 0.05, t.z, '#ff8aa3', t.radius * 1.65);
+          this.spawnShockwave(t.x, t.y + 0.12, t.z, '#d9123a', t.radius * 2.05);
+          this.vfx.spawnSpireRing(t.x, t.y, t.z, '#ff4d6d', '#cc1138', t.radius);
+          this.vfx.spawnShards(t.x, t.y + 0.35, t.z, '#ff4d6d', '#aa0e2e', 16, 1.25, t.y);
+          this.flareLight(t.x, t.y, t.z, '#ff2255', 32);
           this.onImpact?.({ kind: 'pulse', x: t.x, y: t.y + 0.25, z: t.z });
           const dx = p1Rig.root.position.x - t.x;
           const dz = p1Rig.root.position.z - t.z;
@@ -675,22 +643,37 @@ export class CombatSystem {
           if (dot > 0.2) {
             targetStats.blockFlashTimer = 0.25;
             if (targetStats.perfectGuardTimer > 0) {
-              // Perfect parry DEFLECTS the bolt back at P2!
+              // Perfect parry DEFLECTS the bolt back at P2 with spinning barrier mandala!
               pr.owner = 'p1';
               pr.deflected = true;
               pr.vx = -pr.vx * 1.25;
               pr.vz = -pr.vz * 1.25;
               pr.life = 2.0;
               (pr.mesh.material as MeshBasicMaterial).color.set('#7beeff');
+              this.vfx.spawnMandala(
+                pr.x,
+                pr.y,
+                pr.z,
+                targetRig.locomotion.facingAngle,
+                this.p1Archetype === 'silva' ? '#fff4cc' : '#ffffff',
+                this.p1Archetype === 'silva' ? '#ffd06b' : '#5ec8ff',
+                1.15,
+                0.52,
+              );
+              this.vfx.spawnShards(pr.x, pr.y, pr.z, '#dff8ff', '#5ec8ff', 10, 1.0, targetRig.root.position.y);
               this.setBanner(targetStats, 'PARRY DEFLECT!');
               this.onImpact?.({ kind: 'parry', x: pr.x, y: pr.y, z: pr.z });
             } else {
               targetStats.stamina = Math.max(0, targetStats.stamina - 22);
+              this.vfx.spawnRing(pr.x, pr.y, pr.z, '#ffffff', '#5ec8ff', 0.35, 1.35, 0.32, 0.85, targetRig.locomotion.facingAngle);
+              this.vfx.spawnShards(pr.x, pr.y, pr.z, '#a8efff', '#3ac2ff', 6, 0.72, targetRig.root.position.y);
               this.setBanner(targetStats, 'BLOCKED!');
               this.onImpact?.({ kind: 'parry', x: pr.x, y: pr.y, z: pr.z });
               remove = true;
             }
           } else {
+            this.vfx.spawnRing(pr.x, pr.y, pr.z, '#ffd0d9', '#ff2255', 0.3, 1.6, 0.38, 0.9);
+            this.vfx.spawnShards(pr.x, pr.y, pr.z, '#ff4d6d', '#aa0e2e', 10, 0.9, targetRig.root.position.y);
             this.applyDamage(targetStats, pr.damage, `-${pr.damage} BOLT`, targetRig, p2Rig, 'p1', 'p2');
             this.onImpact?.({ kind: 'bolt', x: pr.x, y: pr.y, z: pr.z });
             remove = true;
@@ -699,6 +682,10 @@ export class CombatSystem {
           const targetId = pr.owner === 'p1' ? 'p2' : 'p1';
           const attackerId = pr.owner;
           const atkRig = attackerId === 'p1' ? p1Rig : p2Rig;
+          const colA = pr.owner === 'p1' ? '#fff4cc' : '#ffd0d9';
+          const colB = pr.owner === 'p1' ? '#ffd06b' : '#ff2255';
+          this.vfx.spawnRing(pr.x, pr.y, pr.z, colA, colB, 0.35, 1.85, 0.42, 0.94);
+          this.vfx.spawnShards(pr.x, pr.y, pr.z, colA, colB, 12, 1.0, targetRig.root.position.y);
           this.applyDamage(targetStats, pr.damage, pr.deflected ? '-14 DEFLECT HIT' : `-${pr.damage} BOLT`, targetRig, atkRig, targetId, attackerId);
           this.onImpact?.({ kind: 'bolt', x: pr.x, y: pr.y, z: pr.z });
           remove = true;

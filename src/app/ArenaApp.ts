@@ -362,38 +362,28 @@ export class ArenaApp {
         this.impactSlowTimer = Math.max(this.impactSlowTimer, 0.2);
         this.cameraFeel.shake(0.95);
         this.cameraFeel.punch(6.2);
+    // Remove old square/dot bursts on parry/pulse/slash/bolt — CombatVfxPool drives shaped 3D shards & rings!
       } else if (ev.kind === 'parry') {
         this.sound.play('parry', 0.9);
         this.hitStop.hit(0.13);
         this.impactSlowTimer = 0.14;
         this.cameraFeel.shake(0.5);
         this.cameraFeel.punch(4.0);
-        const at = this.stageChars.p1.root.position.clone().set(ev.x, ev.y, ev.z);
-        this.bursts.spawn(at, 0x8beeff, 42, 5.8, 0.22, 0.5);
-        this.bursts.spawn(at, 0xffffff, 24, 7.0, 0.18, 0.3);
       } else if (ev.kind === 'pulse') {
         this.sound.play('pulse', 0.9);
         this.hitStop.hit(0.09);
         this.impactSlowTimer = 0.18;
         this.cameraFeel.shake(0.72);
         this.cameraFeel.punch(4.5);
-        const at = this.stageChars.p2.root.position.clone().set(ev.x, ev.y, ev.z);
-        this.bursts.spawn(at, 0xff2b55, 60, 6.4, 0.24, 0.72);
-        this.bursts.spawn(at, 0xffb3c1, 28, 4.2, 0.20, 0.54, 1.8);
       } else if (ev.kind === 'slash') {
         this.sound.play('sword_hit', 0.85);
         this.hitStop.hit(0.06);
         this.cameraFeel.shake(0.32);
         this.cameraFeel.punch(2.0);
-        const at = this.stageChars.p2.root.position.clone().set(ev.x, ev.y, ev.z);
-        this.bursts.spawn(at, 0xffe099, 28, 5.2, 0.09, 0.36);
-        this.bursts.spawn(at, 0xffffff, 14, 6.2, 0.07, 0.24);
       } else {
         this.sound.play('bolt_hit', 0.8);
         this.hitStop.hit(0.06);
         this.cameraFeel.shake(0.30);
-        const at = this.stageChars.p1.root.position.clone().set(ev.x, ev.y, ev.z);
-        this.bursts.spawn(at, 0xff2b4a, 28, 4.2, 0.10, 0.42);
       }
     };
     this.stageChars.combat.onKO = (winner, loser) => {
@@ -1179,15 +1169,18 @@ export class ArenaApp {
     this.syncTouchControls();
     this.bursts.update(simDt);
 
-    // Lightweight pooled footstep dust puffs while either fighter runs!
+    // Lightweight pooled shader footstep rings while either fighter runs!
     this.stepDustTimer += simDt;
     if (this.stepDustTimer >= 0.22) {
       this.stepDustTimer = 0;
-      const dustColor = this.activeMap === 'frostspire' ? 0xd8f0ff : 0xc8b598;
-      for (const rig of [this.stageChars.p1, this.stageChars.p2]) {
+      const groundY = ARENA_MAPS[this.activeMap].ice.topY;
+      for (const [rig, colB] of [
+        [this.stageChars.p1, this.stageChars.combat.p1Archetype === 'silva' ? '#ffd06b' : '#5ec8ff'],
+        [this.stageChars.p2, '#ff3355'],
+      ] as const) {
         const sp = Math.hypot(rig.locomotion.vx, rig.locomotion.vz);
         if (sp > 2.6) {
-          this.bursts.spawn(rig.root.position.clone().set(rig.root.position.x, rig.root.position.y + 0.08, rig.root.position.z), dustColor, 6, 1.4, 0.08, 0.36, 2.2);
+          this.stageChars.combat.vfx.spawnStepRing(rig.root.position.x, groundY, rig.root.position.z, '#ffffff', colB);
           this.sound.play(this.activeMap === 'frostspire' ? 'step_ice' : 'step_stone', 0.38);
         }
       }

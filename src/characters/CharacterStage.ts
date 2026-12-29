@@ -201,19 +201,27 @@ export class CharacterStage {
       this.p1.facePoint(this.p2.locomotion.x, this.p2.locomotion.z);
       this.p1.triggerMove('spin');
       this.recordMove('p1', 'spin');
+      const colB = this.combat.p1Archetype === 'silva' ? '#ffd06b' : '#5ec8ff';
+      this.combat.vfx.spawnSlash(this.p1.root.position.x, this.arena.ice.topY + 1.1, this.p1.root.position.z, this.p1.locomotion.facingAngle, '#ffffff', colB, 1.38);
     }
     if (p1Cmd.power) {
       this.p1.facePoint(this.p2.locomotion.x, this.p2.locomotion.z);
       this.p1.triggerMove('power');
       this.recordMove('p1', 'power');
+      const colB = this.combat.p1Archetype === 'silva' ? '#ffd06b' : '#5ec8ff';
+      this.combat.vfx.spawnRing(this.p1.root.position.x, this.arena.ice.topY + 0.08, this.p1.root.position.z, '#ffffff', colB, 0.5, 3.2, 0.58, 0.92);
     }
     if (p1Cmd.roll && this.combat.notifyDodge('p1')) {
       this.p1.triggerMove('dodge');
       this.recordMove('p1', 'dodge');
+      const colB = this.combat.p1Archetype === 'silva' ? '#ffd06b' : '#5ec8ff';
+      this.combat.vfx.spawnDashWake(this.p1.root.position.x, this.arena.ice.topY, this.p1.root.position.z, this.p1.locomotion.facingAngle, '#ffffff', colB);
     }
     if (p1Cmd.slide && this.combat.notifyDodge('p1')) {
       this.p1.triggerMove('slide');
       this.recordMove('p1', 'slide');
+      const colB = this.combat.p1Archetype === 'silva' ? '#ffd06b' : '#5ec8ff';
+      this.combat.vfx.spawnDashWake(this.p1.root.position.x, this.arena.ice.topY, this.p1.root.position.z, this.p1.locomotion.facingAngle, '#ffffff', colB);
     }
 
     // Player 2 discrete actions (attacks always face the opponent; dodge cancels recovery)
@@ -233,19 +241,23 @@ export class CharacterStage {
       this.p2.facePoint(this.p1.locomotion.x, this.p1.locomotion.z);
       this.p2.triggerMove('spin');
       this.recordMove('p2', 'spin');
+      this.combat.vfx.spawnSlash(this.p2.root.position.x, this.arena.ice.topY + 1.15, this.p2.root.position.z, this.p2.locomotion.facingAngle, '#ffd0d9', '#ff2255', 1.42);
     }
     if (p2Cmd.power) {
       this.p2.facePoint(this.p1.locomotion.x, this.p1.locomotion.z);
       this.p2.triggerMove('power');
       this.recordMove('p2', 'power');
+      this.combat.vfx.spawnRing(this.p2.root.position.x, this.arena.ice.topY + 0.08, this.p2.root.position.z, '#ffd0d9', '#ff2255', 0.5, 3.6, 0.62, 0.94);
     }
     if (p2Cmd.roll && this.combat.notifyDodge('p2')) {
       this.p2.triggerMove('dodge');
       this.recordMove('p2', 'dodge');
+      this.combat.vfx.spawnDashWake(this.p2.root.position.x, this.arena.ice.topY, this.p2.root.position.z, this.p2.locomotion.facingAngle, '#ffd0d9', '#ff2255');
     }
     if (p2Cmd.slide && this.combat.notifyDodge('p2')) {
       this.p2.triggerMove('slide');
       this.recordMove('p2', 'slide');
+      this.combat.vfx.spawnDashWake(this.p2.root.position.x, this.arena.ice.topY, this.p2.root.position.z, this.p2.locomotion.facingAngle, '#ffd0d9', '#ff2255');
     }
 
     const clamp = (x: number, z: number) => {
