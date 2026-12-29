@@ -14,7 +14,7 @@ export const WAR_ARENA: ArenaDefinition = {
     radiusZ: 11.4,
     edgeJitter: 0,
     thickness: 0.4,
-    topY: 2.08,
+    topY: 2.05,
   },
   bounds: {
     shape: 'ellipse',
@@ -26,13 +26,13 @@ export const WAR_ARENA: ArenaDefinition = {
     {
       id: 'p1',
       label: 'West champion',
-      position: { x: -5.8, y: 2.08, z: 0 },
+      position: { x: -5.8, y: 2.05, z: 0 },
       facing: { x: 1, z: 0 },
     },
     {
       id: 'p2',
       label: 'East champion',
-      position: { x: 5.8, y: 2.08, z: 0 },
+      position: { x: 5.8, y: 2.05, z: 0 },
       facing: { x: -1, z: 0 },
     },
   ],

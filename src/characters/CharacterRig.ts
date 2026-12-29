@@ -636,6 +636,10 @@ export class CharacterRig {
         this.player.setHoldIdleStance(true);
       }
       this.player.attach(model, clips);
+      // Sample idle frame 0 and seat the lowest foot/toe bone flush onto the ground (eliminates floating!)
+      this.player.update(0.001);
+      model.updateMatrixWorld(true);
+      this.seatFeetOnGround(model);
 
       this.auditState = {
         id: this.spec.id,
@@ -1020,6 +1024,29 @@ export class CharacterRig {
       p.rotation.x = -0.055;
       p.position.y = 0.012;
     }
+  }
+
+  private seatFeetOnGround(model: Group): void {
+    const footNames = /toe|ball|foot/i;
+    let lowestLocalFootY = Infinity;
+    const tmp = new Vector3();
+    const pivotWorldY = this.bodyPivot.getWorldPosition(new Vector3()).y;
+    model.traverse((node) => {
+      if (node instanceof Bone && footNames.test(node.name)) {
+        node.getWorldPosition(tmp);
+        const relY = tmp.y - pivotWorldY;
+        if (relY < lowestLocalFootY) lowestLocalFootY = relY;
+      }
+    });
+    // Bones sit slightly inside the boot sole (~0.04–0.08m above bottom of shoe); drop excess floating gap cleanly.
+    if (Number.isFinite(lowestLocalFootY) && lowestLocalFootY > 0.08) {
+      const drop = Math.min(0.22, lowestLocalFootY - 0.04);
+      model.position.y -= drop;
+    } else {
+      // Slight universal grounding tuck so contact shadows kiss the boots on both arenas.
+      model.position.y -= 0.03;
+    }
+    model.updateMatrixWorld(true);
   }
 
   private normalizeModel(model: Group): void {

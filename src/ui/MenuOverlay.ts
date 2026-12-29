@@ -115,7 +115,7 @@ export class MenuOverlay {
     this.pauseBtn.className = 'pause-fab';
     this.pauseBtn.dataset.pauseBtn = '';
     this.pauseBtn.setAttribute('aria-label', 'Pause menu');
-    this.pauseBtn.textContent = 'PAUSE';
+    this.pauseBtn.textContent = isTouchDevice() ? '⏸' : 'PAUSE';
     this.pauseBtn.addEventListener('click', () => {
       this.callbacks.onMenuClick();
       if (this.screen === 'hidden') this.show('pause');
