@@ -357,12 +357,19 @@ export class ArenaApp {
     this.network.onRemoteRematch(() => {
       this.rematchRemoteAccepted = true;
       if (this.rematchLocalAccepted) {
+        if (this.network.role === 'host') this.network.sendMatchReset();
         this.resetMatch();
         this.menu.show('hidden');
+        this.startCountdown();
       } else {
         const status = this.koBanner?.querySelector<HTMLElement>('[data-ko-rematch-status]');
         if (status) status.textContent = 'Opponent wants a rematch!';
       }
+    });
+    this.network.onRemoteMatchReset(() => {
+      this.resetMatch();
+      this.menu.show('hidden');
+      this.startCountdown();
     });
     this.network.onRemoteLeave(() => {
       this.latestRemoteInput = null;
@@ -627,8 +634,10 @@ export class ArenaApp {
     this.rematchLocalAccepted = true;
     this.network.sendRematch();
     if (this.rematchRemoteAccepted) {
+      if (this.network.role === 'host') this.network.sendMatchReset();
       this.resetMatch();
       this.menu.show('hidden');
+      this.startCountdown();
     } else {
       const status = this.koBanner?.querySelector<HTMLElement>('[data-ko-rematch-status]');
       if (status) status.textContent = 'Waiting for opponent to accept…';

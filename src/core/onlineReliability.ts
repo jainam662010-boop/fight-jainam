@@ -24,3 +24,28 @@ export function getQuickMatchSlotId(index: number): string {
 export function parseSyncedMapId(value: unknown): MapId | null {
   return value === 'frostspire' || value === 'war-arena' ? value : null;
 }
+
+/** Tracks mutual rematch acceptance so host emits an explicit match_reset once both agree. */
+export class RematchCoordinator {
+  localAccepted = false;
+  remoteAccepted = false;
+
+  acceptLocal(): boolean {
+    this.localAccepted = true;
+    return this.isReady();
+  }
+
+  acceptRemote(): boolean {
+    this.remoteAccepted = true;
+    return this.isReady();
+  }
+
+  isReady(): boolean {
+    return this.localAccepted && this.remoteAccepted;
+  }
+
+  reset(): void {
+    this.localAccepted = false;
+    this.remoteAccepted = false;
+  }
+}

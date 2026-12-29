@@ -30,6 +30,7 @@ type NetMessage =
   | { readonly type: 'map'; readonly mapId: MapId }
   | { readonly type: 'ready' }
   | { readonly type: 'rematch' }
+  | { readonly type: 'match_reset' }
   | { readonly type: 'leave' }
   | { readonly type: 'full' }
   | { readonly type: 'bg'; readonly hidden: boolean };
@@ -65,6 +66,7 @@ export class PeerJsAdapter implements GameNetworkAdapter {
   private remoteMapHandler: ((mapId: MapId) => void) | null = null;
   private remoteReadyHandler: (() => void) | null = null;
   private remoteRematchHandler: (() => void) | null = null;
+  private remoteMatchResetHandler: (() => void) | null = null;
   private remoteLeaveHandler: (() => void) | null = null;
   private statusHandler: ((status: NetworkStatus, message: string) => void) | null = null;
   private debugLogHandler: ((lines: readonly string[]) => void) | null = null;
@@ -448,6 +450,8 @@ export class PeerJsAdapter implements GameNetworkAdapter {
         this.remoteReadyHandler?.();
       } else if (msg.type === 'rematch') {
         this.remoteRematchHandler?.();
+      } else if (msg.type === 'match_reset' && this._role === 'guest') {
+        this.remoteMatchResetHandler?.();
       } else if (msg.type === 'leave') {
         this.clearTimer();
         this.remoteLeaveHandler?.();
@@ -518,6 +522,12 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     this.send({ type: 'rematch' });
   }
 
+  sendMatchReset(): void {
+    if (this._role === 'host') {
+      this.send({ type: 'match_reset' });
+    }
+  }
+
   sendLeave(): void {
     this.send({ type: 'leave' });
   }
@@ -544,6 +554,10 @@ export class PeerJsAdapter implements GameNetworkAdapter {
 
   onRemoteRematch(handler: () => void): void {
     this.remoteRematchHandler = handler;
+  }
+
+  onRemoteMatchReset(handler: () => void): void {
+    this.remoteMatchResetHandler = handler;
   }
 
   onRemoteLeave(handler: () => void): void {

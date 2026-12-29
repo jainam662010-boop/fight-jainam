@@ -4,6 +4,7 @@ import {
   nextQuickMatchSlot,
   parseSyncedMapId,
   QUICKMATCH_SLOTS,
+  RematchCoordinator,
 } from '../src/core/onlineReliability';
 
 describe('onlineReliability - O3 quickMatch slot rotation', () => {
@@ -27,5 +28,16 @@ describe('onlineReliability - O4 lobby mapId sync', () => {
     expect(parseSyncedMapId('war-arena')).toBe('war-arena');
     expect(parseSyncedMapId('unknown')).toBeNull();
     expect(parseSyncedMapId(null)).toBeNull();
+  });
+});
+
+describe('onlineReliability - O5 rematch coordinator', () => {
+  it('only signals ready after both players accept and resets cleanly', () => {
+    const rematch = new RematchCoordinator();
+    expect(rematch.acceptLocal()).toBe(false);
+    expect(rematch.isReady()).toBe(false);
+    expect(rematch.acceptRemote()).toBe(true);
+    rematch.reset();
+    expect(rematch.isReady()).toBe(false);
   });
 });
