@@ -368,6 +368,7 @@ export class CharacterRig {
     }
     if (this.glbGroup) {
       this.bodyPivot.remove(this.glbGroup);
+      this.disposeObjectTree(this.glbGroup);
       this.glbGroup = null;
     }
     this.player.dispose();
@@ -954,15 +955,39 @@ export class CharacterRig {
     });
   }
 
+  private disposeObjectTree(obj: Object3D): void {
+    const texKeys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'] as const;
+    const seenMat = new Set<Material>();
+    obj.traverse((node) => {
+      if (!(node instanceof Mesh)) return;
+      node.geometry?.dispose();
+      const mats = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
+      for (const m of mats) {
+        if (seenMat.has(m)) continue;
+        seenMat.add(m);
+        for (const key of texKeys) {
+          const tex = (m as unknown as Record<string, unknown>)[key];
+          if (tex && typeof (tex as { dispose?: () => void }).dispose === 'function') {
+            (tex as { dispose: () => void }).dispose();
+          }
+        }
+        m.dispose();
+      }
+    });
+  }
+
   dispose(): void {
     this.player.dispose();
     this.ownedGeometries.forEach((g) => g.dispose());
     this.ownedMaterials.forEach((m) => m.dispose());
     this.ownedTextures.forEach((t) => t.dispose());
     if (this.glbGroup) {
-      this.glbGroup.traverse((n) => {
-        if (n instanceof Mesh) n.geometry?.dispose();
-      });
+      this.disposeObjectTree(this.glbGroup);
+      this.glbGroup = null;
+    }
+    if (this.originalGlbGroup) {
+      this.disposeObjectTree(this.originalGlbGroup);
+      this.originalGlbGroup = null;
     }
   }
 }
