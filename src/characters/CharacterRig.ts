@@ -108,6 +108,65 @@ export const CHARACTER_SPECS: Readonly<Record<CharacterId, CharacterSpec>> = {
   },
 };
 
+const glbBufferCache = new Map<string, Promise<ArrayBuffer>>();
+const glbLoadMetrics = new Map<string, { bytes: number; ms: number }>();
+
+/**
+ * Fetch and cache a character GLB ArrayBuffer once in memory so switching
+ * between Paladin and Silva Stone parses locally with zero network wait.
+ */
+export async function preloadCharacterGlb(
+  relPath: string,
+  baseUrl: string = import.meta.env.BASE_URL,
+  onBytes?: (loaded: number, total: number) => void,
+): Promise<ArrayBuffer> {
+  const url = resolveAssetUrl(relPath, baseUrl);
+  const cached = glbBufferCache.get(url);
+  if (cached) return cached;
+
+  const promise = (async () => {
+    const t0 = performance.now();
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url}`);
+    const total = Number(res.headers.get('content-length') || 0);
+    let buf: ArrayBuffer;
+    if (res.body && onBytes && total > 0) {
+      const reader = res.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let received = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.byteLength;
+        onBytes(received, total);
+      }
+      const merged = new Uint8Array(received);
+      let off = 0;
+      for (const c of chunks) {
+        merged.set(c, off);
+        off += c.byteLength;
+      }
+      buf = merged.buffer;
+    } else {
+      buf = await res.arrayBuffer();
+      if (onBytes) onBytes(buf.byteLength, total || buf.byteLength);
+    }
+    glbLoadMetrics.set(relPath, { bytes: buf.byteLength, ms: Math.round(performance.now() - t0) });
+    return buf;
+  })();
+
+  glbBufferCache.set(url, promise);
+  promise.catch(() => {
+    glbBufferCache.delete(url);
+  });
+  return promise;
+}
+
+export function getGlbLoadMetrics(): Readonly<Record<string, { bytes: number; ms: number }>> {
+  return Object.fromEntries(glbLoadMetrics.entries());
+}
+
 function createContactShadowTex(): CanvasTexture {
   const size = 128;
   const c = document.createElement('canvas');
@@ -438,7 +497,8 @@ export class CharacterRig {
         let lastErr: unknown = null;
         for (let attempt = 0; attempt < 2; attempt += 1) {
           try {
-            gltf = await loader.loadAsync(url);
+            const buf = await preloadCharacterGlb(this.spec.modelPath, baseUrl);
+            gltf = await loader.parseAsync(buf.slice(0), '');
             break;
           } catch (err) {
             lastErr = err;

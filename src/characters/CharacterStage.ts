@@ -3,9 +3,10 @@ import { isInsideArena, type ArenaDefinition } from '../arena/config';
 import type { MapId } from '../arena/maps';
 import { CombatSystem, type FighterStats } from '../combat/CombatSystem';
 import type { PlayerInputCommand } from '../core/InputCommand';
+import { GuestPredictor, RemoteInterpolator } from '../core/NetReconciler';
 import type { FighterSimSnapshot, MatchSimSnapshot } from '../core/SimulationState';
 import { CHARACTER_SPECS, CharacterRig, type CharacterAudit, type CharacterId } from './CharacterRig';
-import type { LocomotionSnapshot, LocomotionState } from './LocomotionController';
+import { LOCOMOTION_PROFILES, type LocomotionSnapshot, type LocomotionState } from './LocomotionController';
 
 export interface CharacterStageSnapshot {
   readonly p1: LocomotionSnapshot;
@@ -39,6 +40,8 @@ export class CharacterStage {
   private remoteP2MoveSeq = 0;
   private remoteP1Archetype: 'paladin' | 'silva' = 'paladin';
   private remoteKoWinner: 'p1' | 'p2' | null = null;
+  readonly guestPredictor = new GuestPredictor(LOCOMOTION_PROFILES.p2);
+  readonly remoteOpponent = new RemoteInterpolator(0.1);
   onRemoteArchetypeChange: ((archetype: 'paladin' | 'silva') => void) | null = null;
   onRemoteKO: ((winner: 'p1' | 'p2') => void) | null = null;
 
@@ -84,6 +87,48 @@ export class CharacterStage {
     this.remoteP1MoveSeq = 0;
     this.remoteP2MoveSeq = 0;
     this.remoteKoWinner = null;
+    this.guestPredictor.reset(s2.position.x, s2.position.z, s2.facing.x, s2.facing.z);
+    this.remoteOpponent.reset();
+  }
+
+  private clampToArena(x: number, z: number): { x: number; z: number } {
+    if (isInsideArena(x, z, this.arena.bounds)) return { x, z };
+    const nx = x / this.arena.bounds.halfWidth;
+    const nz = z / this.arena.bounds.halfDepth;
+    const len = Math.hypot(nx, nz) || 1;
+    return {
+      x: (nx / len) * this.arena.bounds.halfWidth,
+      z: (nz / len) * this.arena.bounds.halfDepth,
+    };
+  }
+
+  /** Advance local P2 guest prediction by one fixed 60 Hz tick. */
+  predictGuestStep(cmd: PlayerInputCommand, dt: number): void {
+    this.guestPredictor.predict(cmd, dt, (x, z) => this.clampToArena(x, z));
+  }
+
+  /** Reconcile newly received host snapshot against guest pending inputs and buffer opponent pose. */
+  receiveRemoteSnapshot(snapshot: MatchSimSnapshot): void {
+    this.guestPredictor.reconcile(
+      {
+        x: snapshot.p2.x,
+        z: snapshot.p2.z,
+        vx: snapshot.p2.vx,
+        vz: snapshot.p2.vz,
+        facingAngle: snapshot.p2.facingAngle,
+      },
+      snapshot.lastGuestInputSeq ?? 0,
+      (x, z) => this.clampToArena(x, z),
+    );
+    this.remoteOpponent.push({
+      time: snapshot.elapsed,
+      x: snapshot.p1.x,
+      z: snapshot.p1.z,
+      vx: snapshot.p1.vx,
+      vz: snapshot.p1.vz,
+      facingAngle: snapshot.p1.facingAngle,
+      speed: snapshot.p1.speed,
+    });
   }
 
   setActiveCharacter(id: CharacterId): void {
@@ -233,7 +278,7 @@ export class CharacterStage {
   }
 
   /** Produce a pure, JSON-serializable state snapshot for Phase 6 WebRTC replication. */
-  getSnapshot(tick: number, elapsed: number, mapId: MapId): MatchSimSnapshot {
+  getSnapshot(tick: number, elapsed: number, mapId: MapId, lastGuestInputSeq = 0): MatchSimSnapshot {
     const buildFighter = (
       id: 'p1' | 'p2',
       rig: CharacterRig,
@@ -267,6 +312,7 @@ export class CharacterStage {
       mapId,
       p1Archetype: this.combat.p1Archetype,
       koWinner: this.combat.koWinner,
+      lastGuestInputSeq,
       p1: buildFighter('p1', this.p1, this.combat.p1, this.lastP1Snap),
       p2: buildFighter('p2', this.p2, this.combat.p2, this.lastP2Snap),
     };
@@ -279,24 +325,45 @@ export class CharacterStage {
       this.combat.p1Archetype = snapshot.p1Archetype;
       this.onRemoteArchetypeChange?.(snapshot.p1Archetype);
     }
-    const k = 1 - Math.exp(-16 * Math.min(dt, 0.1));
-    const apply = (rig: CharacterRig, c: FighterStats, f: FighterSimSnapshot): void => {
-      rig.locomotion.x += (f.x - rig.locomotion.x) * k;
-      rig.locomotion.z += (f.z - rig.locomotion.z) * k;
-      rig.locomotion.vx = f.vx;
-      rig.locomotion.vz = f.vz;
-      rig.locomotion.facingAngle = f.facingAngle;
-      rig.root.position.set(rig.locomotion.x, this.arena.ice.topY, rig.locomotion.z);
-      rig.root.rotation.y = f.facingAngle;
+
+    // Opponent (P1): interpolated ~100 ms in the past for smooth, jitter-free motion.
+    const opp = this.remoteOpponent.sample();
+    if (opp) {
+      this.p1.locomotion.x = opp.x;
+      this.p1.locomotion.z = opp.z;
+      this.p1.locomotion.vx = opp.vx;
+      this.p1.locomotion.vz = opp.vz;
+      this.p1.locomotion.facingAngle = opp.facingAngle;
+      this.p1.root.position.set(opp.x, this.arena.ice.topY, opp.z);
+      this.p1.root.rotation.y = opp.facingAngle;
+      const { walkSpeed, runSpeed } = this.p1.locomotion.profile;
+      this.p1.player.updateLocomotionBlend(opp.speed, walkSpeed, runSpeed, dt);
+      this.p1.player.update(dt);
+    }
+
+    // Local guest (P2): predicted at 60 Hz & reconciled with smooth small-error decay.
+    const pred = this.guestPredictor.getRenderPosition(dt);
+    const predSpeed = Math.hypot(this.guestPredictor.state.vx, this.guestPredictor.state.vz);
+    this.p2.locomotion.x = pred.x;
+    this.p2.locomotion.z = pred.z;
+    this.p2.locomotion.vx = this.guestPredictor.state.vx;
+    this.p2.locomotion.vz = this.guestPredictor.state.vz;
+    this.p2.locomotion.facingAngle = pred.facingAngle;
+    this.p2.root.position.set(pred.x, this.arena.ice.topY, pred.z);
+    this.p2.root.rotation.y = pred.facingAngle;
+    {
+      const { walkSpeed, runSpeed } = this.p2.locomotion.profile;
+      this.p2.player.updateLocomotionBlend(predSpeed, walkSpeed, runSpeed, dt);
+      this.p2.player.update(dt);
+    }
+
+    const applyMeta = (rig: CharacterRig, c: FighterStats, f: FighterSimSnapshot): void => {
       const lastSeq = f.id === 'p1' ? this.remoteP1MoveSeq : this.remoteP2MoveSeq;
       if (f.moveSeq !== undefined && f.moveSeq > lastSeq && f.lastMove) {
         if (f.id === 'p1') this.remoteP1MoveSeq = f.moveSeq;
         else this.remoteP2MoveSeq = f.moveSeq;
         rig.triggerMove(f.lastMove);
       }
-      const { walkSpeed, runSpeed } = rig.locomotion.profile;
-      rig.player.updateLocomotionBlend(f.speed, walkSpeed, runSpeed, dt);
-      rig.player.update(dt);
       c.hp = f.hp;
       c.maxHp = f.maxHp;
       c.stamina = f.stamina;
@@ -307,8 +374,8 @@ export class CharacterStage {
       c.pulseCd = f.pulseCd;
       c.statusText = f.statusText;
     };
-    apply(this.p1, this.combat.p1, snapshot.p1);
-    apply(this.p2, this.combat.p2, snapshot.p2);
+    applyMeta(this.p1, this.combat.p1, snapshot.p1);
+    applyMeta(this.p2, this.combat.p2, snapshot.p2);
     if (snapshot.koWinner && snapshot.koWinner !== this.remoteKoWinner) {
       this.remoteKoWinner = snapshot.koWinner;
       this.combat.koWinner = snapshot.koWinner;

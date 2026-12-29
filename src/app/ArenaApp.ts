@@ -5,6 +5,7 @@ import { ArenaCamera } from '../camera/ArenaCamera';
 import { CAMERA_RIG } from '../camera/cameraRig';
 import { SmartArenaCamera } from '../camera/SmartArenaCamera';
 import { CharacterStage, type CharacterStageSnapshot } from '../characters/CharacterStage';
+import { preloadCharacterGlb } from '../characters/CharacterRig';
 import { FixedStepClock } from '../core/FixedStepClock';
 import { createEmptyCommand, type PlayerInputCommand } from '../core/InputCommand';
 import { PeerJsAdapter } from '../core/PeerJsAdapter';
@@ -72,6 +73,9 @@ export class ArenaApp {
   private readonly network = new PeerJsAdapter();
   private latestRemoteInput: PlayerInputCommand | null = null;
   private latestRemoteSnapshot: MatchSimSnapshot | null = null;
+  private lastGuestInputSeq = 0;
+  private localModelsReady = false;
+  private remoteModelsReady = false;
   private rematchLocalAccepted = false;
   private rematchRemoteAccepted = false;
   private guestSendAccum = 0;
@@ -282,18 +286,22 @@ export class ArenaApp {
       this.charSelect?.setOpponent(id);
       if (locked) {
         this.selectRemoteLocked = true;
-        if (this.selectLocalLocked) {
-          this.closeCharacterSelect(true);
-        } else {
-          this.charSelect?.setStatus('Opponent locked in — choose your fighter!');
-        }
+        this.tryStartAfterSelect();
       }
     });
     this.network.onRemoteInput((cmd) => {
+      if (cmd.seq > this.lastGuestInputSeq) {
+        this.lastGuestInputSeq = cmd.seq;
+      }
       this.latestRemoteInput = cmd;
     });
     this.network.onRemoteSnapshot((snapshot) => {
       this.latestRemoteSnapshot = snapshot;
+      this.stageChars.receiveRemoteSnapshot(snapshot);
+    });
+    this.network.onRemoteReady(() => {
+      this.remoteModelsReady = true;
+      this.tryStartAfterSelect();
     });
     this.network.onRemoteRematch(() => {
       this.rematchRemoteAccepted = true;
@@ -529,11 +537,39 @@ export class ArenaApp {
     }
   }
 
+  private tryStartAfterSelect(): void {
+    if (!this.charSelect) return;
+    if (!this.selectLocalLocked) {
+      if (this.selectOnline && this.selectRemoteLocked) {
+        this.charSelect.setStatus('Opponent locked in — choose your fighter!');
+      }
+      return;
+    }
+    if (!this.localModelsReady) {
+      this.charSelect.setStatus('Loading fighter models & shaders…');
+      return;
+    }
+    if (this.selectOnline) {
+      if (!this.selectRemoteLocked) {
+        this.charSelect.setStatus('Waiting for opponent to lock in…');
+        return;
+      }
+      if (!this.remoteModelsReady) {
+        this.charSelect.setStatus('Waiting for opponent to finish loading…');
+        return;
+      }
+    }
+    this.closeCharacterSelect(true);
+  }
+
   private openCharacterSelect(online: boolean): void {
     this.closeCharacterSelect(false);
     this.selectOnline = online;
     this.selectLocalLocked = false;
     this.selectRemoteLocked = false;
+    this.localModelsReady = false;
+    this.remoteModelsReady = !online;
+    this.lastGuestInputSeq = 0;
     this.paused = true;
     this.input.detach();
     this.input.setTouchMove(0, 0);
@@ -564,18 +600,52 @@ export class ArenaApp {
         this.applyFighterPick(id);
         this.sound.unlock();
         this.sound.play('parry', 0.8);
-        if (this.selectOnline) {
-          this.network.sendPick(id, true);
-          if (this.selectRemoteLocked) {
-            this.closeCharacterSelect(true);
-          } else {
-            this.charSelect?.setStatus('Waiting for opponent to lock in…');
-          }
-        } else {
-          this.closeCharacterSelect(true);
-        }
+        if (this.selectOnline) this.network.sendPick(id, true);
+        this.tryStartAfterSelect();
       },
     });
+
+    // Preload ALL 3 character GLBs into memory on the select screen & warm up shaders!
+    const paths = [
+      'assets/models/characters/p1_paladin_packed.glb',
+      'assets/models/characters/p2_brute_packed.glb',
+      'assets/models/characters/p3_fate_knight_packed.glb',
+    ];
+    let doneCount = 0;
+    const byteTotals = new Map<string, { loaded: number; total: number }>();
+    this.charSelect.setLoadProgress(0.05, 'Preloading fighters…');
+    void Promise.all(
+      paths.map((p) =>
+        preloadCharacterGlb(p, import.meta.env.BASE_URL, (loaded, total) => {
+          byteTotals.set(p, { loaded, total });
+          let sumL = 0;
+          let sumT = 0;
+          for (const v of byteTotals.values()) {
+            sumL += v.loaded;
+            sumT += Math.max(v.total, v.loaded);
+          }
+          const frac = sumT > 0 ? (sumL / sumT) * 0.9 : (doneCount / paths.length) * 0.9;
+          this.charSelect?.setLoadProgress(frac, `Loading fighters… ${Math.round(frac * 100)}%`);
+        }).then(() => {
+          doneCount += 1;
+        }),
+      ),
+    )
+      .then(() => {
+        // Warm up GPU shaders before match starts so first hit/swap never stutters.
+        const activeScene = this.activeMap === 'frostspire' ? this.frostWorld.scene : this.warWorld.scene;
+        this.rendererHost.renderer.compile(activeScene, this.camera.camera);
+        this.localModelsReady = true;
+        this.charSelect?.setLoadProgress(1, 'Fighters ready!');
+        if (this.selectOnline) this.network.sendReady();
+        this.tryStartAfterSelect();
+      })
+      .catch(() => {
+        this.localModelsReady = true;
+        this.charSelect?.setLoadProgress(1);
+        if (this.selectOnline) this.network.sendReady();
+        this.tryStartAfterSelect();
+      });
   }
 
   private closeCharacterSelect(startMatch: boolean): void {
@@ -962,16 +1032,19 @@ export class ArenaApp {
         if (this.localPlayer !== 'p2') {
           this.setLocalPlayerSide('p2');
         }
-        // Guest sends local input (controls P2 on host) throttled to ~30 Hz (immediate on action press)
-        // and smoothly reconciles snapshots.
-        const localCmd = this.input.sample('p1');
-        this.guestSendAccum += rawDelta;
-        const hasAction =
-          localCmd.light || localCmd.heavy || localCmd.roll || localCmd.slide || localCmd.power || localCmd.spin;
-        if (hasAction || this.guestSendAccum >= 0.033) {
-          this.guestSendAccum = 0;
-          this.network.sendGuestInput(localCmd);
-        }
+        // Guest predicts local P2 movement at fixed 60 Hz, sends numbered inputs,
+        // and reconciles authoritative host snapshots smoothly (opponent interpolated 100 ms behind).
+        this.simClock.advance(simDt, (fixedDt) => {
+          const localCmd = this.input.sample('p1');
+          this.stageChars.predictGuestStep(localCmd, fixedDt);
+          this.guestSendAccum += fixedDt;
+          const hasAction =
+            localCmd.light || localCmd.heavy || localCmd.roll || localCmd.slide || localCmd.power || localCmd.spin;
+          if (hasAction || this.guestSendAccum >= 0.032) {
+            this.guestSendAccum = 0;
+            this.network.sendGuestInput(localCmd);
+          }
+        });
         if (this.latestRemoteSnapshot) {
           if (this.latestRemoteSnapshot.mapId !== this.activeMap) {
             this.setMap(this.latestRemoteSnapshot.mapId);
@@ -1008,7 +1081,9 @@ export class ArenaApp {
           }
           this.lastStageSnap = this.stageChars.stepSimulation(p1Cmd, p2Cmd, this.sceneTime, fixedDt);
           if (this.network.role === 'host' && tick % 2 === 0) {
-            this.network.sendHostSnapshot(this.stageChars.getSnapshot(tick, this.sceneTime, this.activeMap));
+            this.network.sendHostSnapshot(
+              this.stageChars.getSnapshot(tick, this.sceneTime, this.activeMap, this.lastGuestInputSeq),
+            );
           }
         });
       }

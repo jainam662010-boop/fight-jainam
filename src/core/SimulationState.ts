@@ -33,6 +33,7 @@ export interface MatchSimSnapshot {
   readonly mapId: MapId;
   readonly p1Archetype: 'paladin' | 'silva';
   readonly koWinner: 'p1' | 'p2' | null;
+  readonly lastGuestInputSeq: number;
   readonly p1: FighterSimSnapshot;
   readonly p2: FighterSimSnapshot;
 }

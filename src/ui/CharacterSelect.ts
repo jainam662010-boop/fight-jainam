@@ -105,6 +105,8 @@ const CSS = `
 .cs-ability span.cs-desc{display:block;font-size:13px;color:var(--muted);line-height:1.35}
 .cs-bottom{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;gap:10px}
 .cs-status{font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--ice);min-height:16px}
+.cs-progress{width:min(360px,80vw);height:6px;border-radius:999px;background:rgba(165,210,255,0.16);overflow:hidden}
+.cs-progress__fill{height:100%;width:0%;background:linear-gradient(90deg,var(--ice),var(--bronze));transition:width .16s ease}
 .cs-roster{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
 .cs button{font:800 14px system-ui,-apple-system,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--ink);border:0;cursor:pointer;touch-action:manipulation;transition:transform .12s ease,border-color .14s ease,box-shadow .14s ease,background .14s ease}
 .cs-tile{
@@ -159,6 +161,8 @@ export interface CharacterSelectHandle {
   setOpponent(id: string): void;
   /** Display brief matchmaking / waiting message above the roster. */
   setStatus(text: string): void;
+  /** Update the fighter preload progress bar (0..1). */
+  setLoadProgress(fraction: number, label?: string): void;
   /** Tear down DOM, styles, timers, and keyboard listeners. */
   destroy(): void;
 }
@@ -184,6 +188,7 @@ export function mountCharacterSelect(
     <section class="cs-kit"></section>
     <div class="cs-bottom">
       <div class="cs-status" data-cs-status></div>
+      <div class="cs-progress" data-cs-progress hidden><div class="cs-progress__fill" data-cs-fill></div></div>
       <div class="cs-roster"></div>
       <button type="button" class="cs-lock">Lock in</button>
     </div>
@@ -272,6 +277,14 @@ export function mountCharacterSelect(
     },
     setStatus(text: string) {
       statusEl.textContent = text;
+    },
+    setLoadProgress(fraction: number, label?: string) {
+      const bar = $('[data-cs-progress]');
+      const fill = $('[data-cs-fill]');
+      const pct = Math.max(0, Math.min(100, Math.round(fraction * 100)));
+      bar.hidden = pct >= 100;
+      fill.style.width = `${pct}%`;
+      if (label) statusEl.textContent = label;
     },
     destroy() {
       if (timer) window.clearInterval(timer);
