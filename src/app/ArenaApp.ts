@@ -343,17 +343,30 @@ export class ArenaApp {
     this.cineBot.className = 'cine-bar cine-bar--bot';
     elements.hudRoot.appendChild(this.cineTop);
     elements.hudRoot.appendChild(this.cineBot);
+    this.stageChars.combat.onWindup = (ev) => {
+      this.sound.unlock();
+      if (ev.kind === 'earthshatter') {
+        this.sound.play('earthshatter_charge', 0.9);
+        const handAt = this.stageChars.p1.root.position.clone().set(ev.x, ev.y, ev.z);
+        this.bursts.spawn(handAt, 0x9cf2ff, 22, 1.8, 0.11, 0.65, -0.6);
+      }
+    };
     this.stageChars.combat.onImpact = (ev) => {
       this.sound.unlock();
       if (ev.kind === 'earthshatter') {
-        this.sound.play('earthshatter', 0.95);
-        this.hitStop.hit(0.12);
-        this.impactSlowTimer = 0.22;
-        this.cameraFeel.shake(0.9);
-        this.cameraFeel.punch(6.0);
+        this.sound.play('earthshatter', 0.98);
+        this.hitStop.hit(0.1); // crisp 0.10 s impact freeze
+        this.impactSlowTimer = 0.2;
+        this.cameraFeel.shake(0.95);
+        this.cameraFeel.punch(6.2);
         const at = this.stageChars.p1.root.position.clone().set(ev.x, ev.y, ev.z);
-        this.bursts.spawn(at, 0xffaa33, 64, 6.8, 0.24, 0.85);
-        this.bursts.spawn(at, 0xd8ecff, 44, 4.8, 0.24, 1.0, 3.2);
+        // Bright impact flash burst
+        this.bursts.spawn(at, 0xffffff, 36, 7.6, 0.28, 0.22, 0.5);
+        // Flying ice shards & dark stone debris
+        this.bursts.spawn(at, 0x8beeff, 58, 7.2, 0.18, 0.85, 11.5);
+        this.bursts.spawn(at, 0x5c6d80, 34, 5.4, 0.2, 0.78, 12.5);
+        // Lingering dust & frost mist that drifts and fades out
+        this.bursts.spawn(at, 0xdff6ff, 44, 3.8, 0.34, 1.65, 1.2);
       } else if (ev.kind === 'parry') {
         this.sound.play('parry', 0.9);
         this.hitStop.hit(0.13);

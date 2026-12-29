@@ -2,6 +2,7 @@ import { resolveAssetUrl } from '../assets/assetPaths';
 
 export type SoundId =
   | 'earthshatter'
+  | 'earthshatter_charge'
   | 'bolt_cast'
   | 'bolt_hit'
   | 'pulse'
@@ -17,6 +18,7 @@ export type SoundId =
 
 const SOUND_FILES: Readonly<Record<SoundId, string>> = {
   earthshatter: 'assets/audio/earthshatter.mp3',
+  earthshatter_charge: 'assets/audio/earthshatter_charge.mp3',
   bolt_cast: 'assets/audio/bolt_cast.mp3',
   bolt_hit: 'assets/audio/bolt_hit.mp3',
   pulse: 'assets/audio/pulse.mp3',
@@ -201,23 +203,90 @@ export class SoundManager {
       return;
     }
 
+    if (id === 'earthshatter_charge') {
+      const dur = 0.85;
+      // Rising crystalline hum (sword frost gathering)
+      const osc1 = ctx.createOscillator();
+      osc1.type = 'triangle';
+      osc1.frequency.setValueAtTime(155 * pitch, now);
+      osc1.frequency.exponentialRampToValueAtTime(640 * pitch, now + dur);
+      const osc2 = ctx.createOscillator();
+      osc2.type = 'sine';
+      osc2.frequency.setValueAtTime(240 * pitch, now);
+      osc2.frequency.exponentialRampToValueAtTime(980 * pitch, now + dur);
+      const cg = ctx.createGain();
+      cg.gain.setValueAtTime(0.001, now);
+      cg.gain.exponentialRampToValueAtTime(v * 0.75, now + dur * 0.88);
+      cg.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.04);
+      osc1.connect(cg);
+      osc2.connect(cg);
+      cg.connect(out);
+      osc1.start(now);
+      osc2.start(now);
+      osc1.stop(now + dur + 0.05);
+      osc2.stop(now + dur + 0.05);
+      // Rising icy shimmer hiss
+      const bufLen = Math.floor(ctx.sampleRate * dur);
+      const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < bufLen; i += 1) {
+        d[i] = (Math.random() * 2 - 1) * (i / bufLen);
+      }
+      const nsrc = ctx.createBufferSource();
+      nsrc.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 2.4;
+      bp.frequency.setValueAtTime(650, now);
+      bp.frequency.exponentialRampToValueAtTime(3400, now + dur);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(v * 0.42, now);
+      nsrc.connect(bp);
+      bp.connect(ng);
+      ng.connect(out);
+      nsrc.start(now);
+      return;
+    }
+
     if (id === 'earthshatter' || id === 'ko') {
-      const dur = id === 'ko' ? 0.75 : 0.45;
+      const dur = id === 'ko' ? 0.75 : 0.62;
+      // Deep sub-bass boom
       const osc = ctx.createOscillator();
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime((id === 'ko' ? 140 : 120) * pitch, now);
-      osc.frequency.exponentialRampToValueAtTime(32, now + dur);
+      osc.frequency.setValueAtTime((id === 'ko' ? 140 : 112) * pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(26, now + dur);
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(620, now);
-      filter.frequency.exponentialRampToValueAtTime(110, now + dur);
-      g.gain.setValueAtTime(v * 1.25, now);
+      filter.frequency.setValueAtTime(520, now);
+      filter.frequency.exponentialRampToValueAtTime(85, now + dur);
+      g.gain.setValueAtTime(v * 1.45, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + dur);
       osc.connect(filter);
       filter.connect(g);
       osc.start(now);
       osc.stop(now + dur);
-      this.playNoiseBurst(0.28, 900 * pitch, v * 0.9);
+      this.playNoiseBurst(0.32, 720 * pitch, v * 0.95);
+      // Staggered cracking ice snaps & high crystalline fracture pings
+      if (id === 'earthshatter') {
+        [0, 0.05, 0.11, 0.19, 0.28].forEach((delay, idx) => {
+          const t0 = now + delay;
+          const ping = ctx.createOscillator();
+          ping.type = 'triangle';
+          const baseFreq = (2100 + idx * 340) * pitch;
+          ping.frequency.setValueAtTime(baseFreq, t0);
+          ping.frequency.exponentialRampToValueAtTime(baseFreq * 0.42, t0 + 0.09);
+          const pg = ctx.createGain();
+          pg.gain.setValueAtTime(v * (0.62 - idx * 0.08), t0);
+          pg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.1);
+          ping.connect(pg);
+          pg.connect(out);
+          ping.start(t0);
+          ping.stop(t0 + 0.11);
+          window.setTimeout(() => {
+            if (!this.muted) this.playNoiseBurst(0.06, 3600 + idx * 450, v * 0.52);
+          }, delay * 1000);
+        });
+      }
       return;
     }
 

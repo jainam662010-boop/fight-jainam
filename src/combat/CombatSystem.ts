@@ -1,9 +1,12 @@
 import {
   AdditiveBlending,
+  CircleGeometry,
+  ConeGeometry,
   DoubleSide,
   Group,
   Mesh,
   MeshBasicMaterial,
+  OctahedronGeometry,
   PlaneGeometry,
   PointLight,
   RingGeometry,
@@ -35,6 +38,10 @@ interface Telegraph {
   owner: 'p1' | 'p2';
   mesh: Mesh;
   mat: MeshBasicMaterial;
+  innerMesh?: Mesh;
+  innerMat?: MeshBasicMaterial;
+  swordAura?: Mesh;
+  swordAuraMat?: MeshBasicMaterial;
   x: number;
   z: number;
   y: number;
@@ -52,9 +59,17 @@ interface Shockwave {
   maxRadius: number;
 }
 
+interface IceSpikeAnim {
+  mesh: Mesh;
+  targetHeight: number;
+  delay: number;
+}
+
 interface CrackDecal {
   group: Group;
   mat: MeshBasicMaterial;
+  spikeMat?: MeshBasicMaterial;
+  spikes?: IceSpikeAnim[];
   elapsed: number;
   duration: number;
   spin?: boolean;
@@ -93,6 +108,7 @@ export class CombatSystem {
   readonly p2: FighterStats;
   koWinner: 'p1' | 'p2' | null = null;
   p1Archetype: 'paladin' | 'silva' = 'paladin';
+  onWindup: ((event: { kind: 'earthshatter'; x: number; y: number; z: number }) => void) | null = null;
   onImpact: ((event: CombatImpactEvent) => void) | null = null;
   onKO: ((winner: 'p1' | 'p2', loser: 'p1' | 'p2') => void) | null = null;
 
@@ -102,6 +118,9 @@ export class CombatSystem {
   private readonly projectiles: Projectile[] = [];
 
   private readonly ringGeo = new RingGeometry(0.84, 1.0, 40);
+  private readonly discGeo = new CircleGeometry(1.0, 32);
+  private readonly spikeGeo = new ConeGeometry(0.2, 1.0, 5);
+  private readonly frostAuraGeo = new OctahedronGeometry(0.42, 1);
   private readonly mandalaHexGeo = new RingGeometry(0.68, 0.78, 6);
   private readonly mandalaTriGeo = new RingGeometry(0.35, 0.48, 3);
   private readonly slashArcGeo = new RingGeometry(1.1, 2.35, 24, 1, -Math.PI * 0.42, Math.PI * 0.84);
@@ -109,6 +128,7 @@ export class CombatSystem {
   private readonly trailGeo = new SphereGeometry(0.22, 10, 8);
   private readonly crackBarGeo = new PlaneGeometry(1.0, 0.14);
   private readonly flashLight = new PointLight('#ffaa55', 0, 14, 1.8);
+  private readonly swordPosScratch = new Vector3();
   private quickSlashCd = 0;
   private pendingSlash: { timer: number; groundY: number } | null = null;
 
@@ -183,6 +203,10 @@ export class CombatSystem {
     for (const t of this.telegraphs) {
       this.group.remove(t.mesh);
       t.mat.dispose();
+      if (t.innerMesh) this.group.remove(t.innerMesh);
+      t.innerMat?.dispose();
+      if (t.swordAura) this.group.remove(t.swordAura);
+      t.swordAuraMat?.dispose();
     }
     for (const w of this.waves) {
       this.group.remove(w.mesh);
@@ -191,6 +215,7 @@ export class CombatSystem {
     for (const c of this.cracks) {
       this.group.remove(c.group);
       c.mat.dispose();
+      c.spikeMat?.dispose();
     }
     for (const p of this.projectiles) {
       this.group.remove(p.mesh, p.trail);
@@ -279,23 +304,57 @@ export class CombatSystem {
     const radius = COMBAT_TIMINGS.earthshatterRadius;
     const fx = rig.root.position.x + Math.sin(rig.locomotion.facingAngle) * 1.15;
     const fz = rig.root.position.z + Math.cos(rig.locomotion.facingAngle) * 1.15;
+    // Glowing frost-charged ground telegraph ring + expanding inner charge disc
     const mat = new MeshBasicMaterial({
-      color: '#e86a12',
+      color: '#7beeff',
       transparent: true,
-      opacity: 0.68,
+      opacity: 0.45,
       side: DoubleSide,
+      blending: AdditiveBlending,
       depthWrite: false,
     });
     const mesh = new Mesh(this.ringGeo, mat);
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set(fx, groundY + 0.05, fz);
     mesh.scale.setScalar(radius);
-    this.group.add(mesh);
+
+    const innerMat = new MeshBasicMaterial({
+      color: '#e0f8ff',
+      transparent: true,
+      opacity: 0.24,
+      side: DoubleSide,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const innerMesh = new Mesh(this.discGeo, innerMat);
+    innerMesh.rotation.x = -Math.PI / 2;
+    innerMesh.position.set(fx, groundY + 0.04, fz);
+    innerMesh.scale.setScalar(radius * 0.15);
+
+    // Frost aura gathering around Paladin's sword hand during wind-up
+    const swordAuraMat = new MeshBasicMaterial({
+      color: '#9cf2ff',
+      transparent: true,
+      opacity: 0.72,
+      wireframe: false,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const swordAura = new Mesh(this.frostAuraGeo, swordAuraMat);
+    rig.sockets.handR.getWorldPosition(this.swordPosScratch);
+    swordAura.position.copy(this.swordPosScratch);
+    swordAura.scale.setScalar(0.35);
+
+    this.group.add(mesh, innerMesh, swordAura);
     this.telegraphs.push({
       kind: 'earthshatter',
       owner: 'p1',
       mesh,
       mat,
+      innerMesh,
+      innerMat,
+      swordAura,
+      swordAuraMat,
       x: fx,
       z: fz,
       y: groundY,
@@ -304,6 +363,7 @@ export class CombatSystem {
       windup: COMBAT_TIMINGS.earthshatterWindup,
       triggered: false,
     });
+    this.onWindup?.({ kind: 'earthshatter', x: this.swordPosScratch.x, y: this.swordPosScratch.y, z: this.swordPosScratch.z });
     this.setBanner(this.p1, 'EARTHSHATTER');
     return true;
   }
@@ -425,24 +485,45 @@ export class CombatSystem {
     const g = new Group();
     g.position.set(x, y + 0.04, z);
     const mat = new MeshBasicMaterial({
-      color: '#ffaa55',
+      color: '#9cf2ff',
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.92,
       side: DoubleSide,
+      blending: AdditiveBlending,
       depthWrite: false,
     });
+    const spikeMat = new MeshBasicMaterial({
+      color: '#c8f6ff',
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
+    const spikes: IceSpikeAnim[] = [];
     for (let i = 0; i < 6; i++) {
       const ang = (i / 6) * Math.PI * 2 + (i % 2) * 0.2;
       const bar = new Mesh(this.crackBarGeo, mat);
-      const len = 1.6 + (i % 3) * 0.7;
+      const len = 1.9 + (i % 3) * 0.72;
       bar.scale.set(len, 1, 1);
       bar.rotation.x = -Math.PI / 2;
       bar.rotation.z = ang;
       bar.position.set(Math.cos(ang) * len * 0.48, 0, Math.sin(ang) * len * 0.48);
       g.add(bar);
+
+      // Erupting 3D jagged ice spikes along each crack branch (inner -> outer wave!)
+      for (let s = 0; s < 3; s++) {
+        const dist = 0.55 + s * (len * 0.34);
+        const h = (1.15 - s * 0.22) * (0.9 + ((i + s) % 3) * 0.18);
+        const spike = new Mesh(this.spikeGeo, spikeMat);
+        spike.position.set(Math.cos(ang) * dist, 0.01, Math.sin(ang) * dist);
+        spike.rotation.z = (s % 2 === 0 ? 1 : -1) * 0.18;
+        spike.rotation.x = (i % 2 === 0 ? 1 : -1) * 0.14;
+        spike.scale.set(0.68 + s * 0.1, 0.02, 0.68 + s * 0.1);
+        g.add(spike);
+        spikes.push({ mesh: spike, targetHeight: h, delay: s * 0.055 + (i % 2) * 0.02 });
+      }
     }
     this.group.add(g);
-    this.cracks.push({ group: g, mat, elapsed: 0, duration: 2.2 });
+    this.cracks.push({ group: g, mat, spikeMat, spikes, elapsed: 0, duration: 2.35 });
   }
 
   private applyDamage(
@@ -540,16 +621,28 @@ export class CombatSystem {
       const t = this.telegraphs[i]!;
       t.elapsed += dt;
       const p = Math.min(1, t.elapsed / t.windup);
-      t.mat.opacity = 0.22 + p * 0.58;
+      t.mat.opacity = 0.28 + p * 0.68;
+      if (t.innerMesh && t.innerMat) {
+        t.innerMesh.scale.setScalar(t.radius * (0.14 + p * 0.86));
+        t.innerMat.opacity = 0.14 + p * 0.42;
+      }
+      if (t.swordAura && t.swordAuraMat) {
+        p1Rig.sockets.handR.getWorldPosition(this.swordPosScratch);
+        t.swordAura.position.copy(this.swordPosScratch);
+        t.swordAura.rotation.y += dt * (4 + p * 10);
+        t.swordAura.rotation.x += dt * 3;
+        t.swordAura.scale.setScalar(0.32 + p * 0.68 + Math.sin(t.elapsed * 28) * 0.06);
+        t.swordAuraMat.opacity = 0.48 + p * 0.48;
+      }
       if (t.elapsed >= t.windup && !t.triggered) {
         t.triggered = true;
         if (t.kind === 'earthshatter') {
           this.spawnBranchingCrack(t.x, t.y, t.z);
-          this.spawnShockwave(t.x, t.y, t.z, '#ffaa44', t.radius * 1.15);
-          this.spawnShockwave(t.x, t.y + 0.04, t.z, '#dff4ff', t.radius * 1.48);
-          this.spawnShockwave(t.x, t.y + 0.09, t.z, '#ffffff', t.radius * 1.85);
-          this.spawnSlashArc(p1Rig, t.y, '#ffbe55', 1.45);
-          this.flareLight(t.x, t.y, t.z, '#ff9933', 28);
+          this.spawnShockwave(t.x, t.y, t.z, '#ffffff', t.radius * 1.18);
+          this.spawnShockwave(t.x, t.y + 0.04, t.z, '#8beeff', t.radius * 1.56);
+          this.spawnShockwave(t.x, t.y + 0.09, t.z, '#dff8ff', t.radius * 1.95);
+          this.spawnSlashArc(p1Rig, t.y, '#c8f6ff', 1.5);
+          this.flareLight(t.x, t.y, t.z, '#dff8ff', 44);
           this.onImpact?.({ kind: 'earthshatter', x: t.x, y: t.y + 0.1, z: t.z });
           const dx = p2Rig.root.position.x - t.x;
           const dz = p2Rig.root.position.z - t.z;
@@ -579,6 +672,10 @@ export class CombatSystem {
         }
         this.group.remove(t.mesh);
         t.mat.dispose();
+        if (t.innerMesh) this.group.remove(t.innerMesh);
+        t.innerMat?.dispose();
+        if (t.swordAura) this.group.remove(t.swordAura);
+        t.swordAuraMat?.dispose();
         this.telegraphs.splice(i, 1);
       }
     }
@@ -598,21 +695,45 @@ export class CombatSystem {
       }
     }
 
-    // Branching cracks fade out cleanly
+    // Branching cracks & erupting ice spikes fade out cleanly
     for (let i = this.cracks.length - 1; i >= 0; i--) {
       const c = this.cracks[i]!;
       c.elapsed += dt;
       if (c.elapsed >= c.duration) {
         this.group.remove(c.group);
         c.mat.dispose();
+        c.spikeMat?.dispose();
         this.cracks.splice(i, 1);
       } else {
+        const lifeFrac = c.elapsed / c.duration;
         if (c.spin) {
           c.group.children.forEach((child, idx) => {
             child.rotation.z += (idx % 2 === 0 ? 1 : -1.4) * dt * 2.8;
           });
         }
-        c.mat.opacity = (1 - c.elapsed / c.duration) * 0.92;
+        if (c.spikes && c.spikeMat) {
+          for (const sp of c.spikes) {
+            const localT = c.elapsed - sp.delay;
+            if (localT <= 0) {
+              sp.mesh.scale.y = 0.01;
+              sp.mesh.position.y = 0.01;
+            } else if (localT < 0.16) {
+              // Fast snap eruption upward
+              const rise = 1 - Math.pow(1 - localT / 0.16, 3);
+              const h = Math.max(0.01, sp.targetHeight * rise);
+              sp.mesh.scale.y = h;
+              sp.mesh.position.y = h * 0.45;
+            } else {
+              // Hold briefly, then slowly sink as frost fades out
+              const sink = Math.max(0, (lifeFrac - 0.52) / 0.48);
+              const h = Math.max(0.01, sp.targetHeight * (1 - sink * 0.65));
+              sp.mesh.scale.y = h;
+              sp.mesh.position.y = h * 0.45;
+            }
+          }
+          c.spikeMat.opacity = lifeFrac < 0.55 ? 0.92 : (1 - (lifeFrac - 0.55) / 0.45) * 0.92;
+        }
+        c.mat.opacity = (1 - lifeFrac) * 0.92;
       }
     }
 
