@@ -37,6 +37,7 @@ export interface MatchSimSnapshot {
   readonly p2Archetype: FighterArchetype;
   readonly koWinner: 'p1' | 'p2' | null;
   readonly lastGuestInputSeq: number;
+  readonly hostFps?: number;
   readonly p1: FighterSimSnapshot;
   readonly p2: FighterSimSnapshot;
 }

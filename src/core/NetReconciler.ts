@@ -87,8 +87,10 @@ export class GuestPredictor {
     lastInputSeq: number,
     clamp?: (x: number, z: number) => { x: number; z: number },
   ): void {
-    const prevX = this.sim.x;
-    const prevZ = this.sim.z;
+    // Preserve the currently displayed visual position (including any decaying offset)
+    // so arriving snapshots never drop a half-blended correction and cause a micro-snap.
+    const renderPrevX = this.sim.x + this.errX;
+    const renderPrevZ = this.sim.z + this.errZ;
 
     // Drop acknowledged inputs
     while (this.pending.length > 0 && this.pending[0]!.seq <= lastInputSeq) {
@@ -114,9 +116,9 @@ export class GuestPredictor {
       }
     }
 
-    // Measure correction delta
-    const dx = prevX - this.sim.x;
-    const dz = prevZ - this.sim.z;
+    // Measure correction delta against rendered position
+    const dx = renderPrevX - this.sim.x;
+    const dz = renderPrevZ - this.sim.z;
     const dist = Math.hypot(dx, dz);
     this._lastError = dist;
     if (dist > this._maxError) this._maxError = dist;
@@ -165,6 +167,7 @@ export interface TimedPose {
 export class RemoteInterpolator {
   private readonly buffer: TimedPose[] = [];
   private readonly delaySec: number;
+  private renderClock: number | null = null;
 
   constructor(delaySec = 0.1) {
     this.delaySec = delaySec;
@@ -172,6 +175,7 @@ export class RemoteInterpolator {
 
   reset(): void {
     this.buffer.length = 0;
+    this.renderClock = null;
   }
 
   push(pose: TimedPose): void {
@@ -184,12 +188,30 @@ export class RemoteInterpolator {
     }
   }
 
-  sample(): TimedPose | null {
+  /** Advance monotonic interpolation clock by dt so jitter/bursts never teleport the opponent. */
+  sample(dt = 0): TimedPose | null {
     if (this.buffer.length === 0) return null;
-    if (this.buffer.length === 1) return this.buffer[0]!;
+    if (this.buffer.length === 1) {
+      this.renderClock = this.buffer[0]!.time;
+      return this.buffer[0]!;
+    }
     const latest = this.buffer[this.buffer.length - 1]!;
-    const renderTime = latest.time - this.delaySec;
+    const targetTime = latest.time - this.delaySec;
 
+    if (dt > 0) {
+      if (this.renderClock === null || Math.abs(targetTime - this.renderClock) > 0.6) {
+        this.renderClock = targetTime;
+      } else {
+        this.renderClock += Math.min(dt, 0.1);
+        // Gentle drift correction toward target delay without stalling/jumping on burst packets.
+        const drift = targetTime - this.renderClock;
+        this.renderClock += drift * Math.min(1, dt * 3.0);
+      }
+    } else {
+      this.renderClock = targetTime;
+    }
+
+    const renderTime = this.renderClock;
     if (renderTime <= this.buffer[0]!.time) return this.buffer[0]!;
 
     for (let i = 0; i < this.buffer.length - 1; i += 1) {

@@ -102,6 +102,9 @@ export class ArenaApp {
   private selectOnline = false;
   private readonly cineTop: HTMLDivElement;
   private readonly cineBot: HTMLDivElement;
+  private readonly netStatsEl: HTMLDivElement;
+  private onlineSimTime = 0;
+  private latestHostFps: number | null = null;
   private countdownEl: HTMLDivElement | null = null;
   private countdownTimer = 0;
   private lastCountdownLabel = '';
@@ -391,6 +394,11 @@ export class ArenaApp {
     buildBadge.style.cssText =
       'position:fixed;left:max(8px,env(safe-area-inset-left));bottom:max(4px,env(safe-area-inset-bottom));z-index:60;pointer-events:none;font:600 10px/1 ui-monospace,SFMono-Regular,Consolas,monospace;color:rgba(228,234,242,0.68);background:rgba(10,15,24,0.45);padding:3px 6px;border:1px solid rgba(155,120,74,0.32)';
     elements.hudRoot.appendChild(buildBadge);
+    this.netStatsEl = document.createElement('div');
+    this.netStatsEl.dataset.netStats = 'true';
+    this.netStatsEl.style.cssText =
+      'position:fixed;left:max(8px,env(safe-area-inset-left));bottom:calc(24px + env(safe-area-inset-bottom));z-index:60;pointer-events:none;display:none;font:600 10px/1.25 ui-monospace,SFMono-Regular,Consolas,monospace;color:#e4eaf2;background:rgba(16,23,34,0.82);padding:4px 7px;border:1px solid #9b784a';
+    elements.hudRoot.appendChild(this.netStatsEl);
     this.stageChars.combat.onWindup = (ev) => {
       this.sound.unlock();
       if (ev.kind === 'earthshatter') {
@@ -891,6 +899,7 @@ export class ArenaApp {
     this.stageChars.p2.root.visible = true;
     this.stageChars.combat.reset();
     this.stageChars.resetPositions();
+    this.onlineSimTime = 0;
     this.smartCamera.reset();
   }
 
@@ -1211,7 +1220,11 @@ export class ArenaApp {
       : this.impactSlowTimer > 0
         ? 0.42
         : 1.0;
-    const simDt = baseSimDt * slowScale;
+    // In online play, keep simulation stepping at unpaused real-time delta on BOTH host and guest
+    // so hit-stop / slow-mo / camera shots stay purely visual and never desync prediction!
+    const isOnline = this.network.role !== 'local';
+    const visualDt = baseSimDt * slowScale;
+    const simDt = isOnline ? delta : visualDt;
     if (this.koWinner) this.koElapsed += rawDelta;
     this.updateCountdown(rawDelta);
     const cineActive = Boolean(this.koWinner) || (this.introActive && !this.reducedMotion);
@@ -1219,10 +1232,10 @@ export class ArenaApp {
     this.cineBot.classList.toggle('is-active', cineActive);
     this.cameraFeel.restore(this.camera.camera);
 
-    this.sceneTime += simDt;
+    this.sceneTime += visualDt;
     if (!this.reducedMotion) {
-      if (this.activeMap === 'frostspire') this.frostWorld.update(this.sceneTime, simDt);
-      else this.warWorld.update(this.sceneTime, simDt);
+      if (this.activeMap === 'frostspire') this.frostWorld.update(this.sceneTime, visualDt);
+      else this.warWorld.update(this.sceneTime, visualDt);
     }
 
     // Sync camera yaw BEFORE sampling input so behind-player movement has zero 1-frame lag!
@@ -1272,10 +1285,14 @@ export class ArenaApp {
           }
         });
         if (this.latestRemoteSnapshot) {
+          if (typeof this.latestRemoteSnapshot.hostFps === 'number') {
+            this.latestHostFps = this.latestRemoteSnapshot.hostFps;
+          }
           if (this.latestRemoteSnapshot.mapId !== this.activeMap) {
             this.setMap(this.latestRemoteSnapshot.mapId);
           }
-          this.stageChars.applyRemoteSnapshot(this.latestRemoteSnapshot, rawDelta);
+          const guestVisualDt = rawDelta * slowScale;
+          this.stageChars.applyRemoteSnapshot(this.latestRemoteSnapshot, guestVisualDt);
           this.combatHud.update(this.stageChars.combat.p1, this.stageChars.combat.p2);
         }
       } else {
@@ -1319,10 +1336,17 @@ export class ArenaApp {
             p1Cmd = this.input.sample('p1');
             p2Cmd = createEmptyCommand();
           }
-          this.lastStageSnap = this.stageChars.stepSimulation(p1Cmd, p2Cmd, this.sceneTime, fixedDt);
+          this.onlineSimTime += fixedDt;
+          this.lastStageSnap = this.stageChars.stepSimulation(p1Cmd, p2Cmd, this.onlineSimTime, fixedDt);
           if (this.network.role === 'host' && tick % 2 === 0) {
             this.network.sendHostSnapshot(
-              this.stageChars.getSnapshot(tick, this.sceneTime, this.activeMap, this.lastGuestInputSeq),
+              this.stageChars.getSnapshot(
+                tick,
+                this.onlineSimTime,
+                this.activeMap,
+                this.lastGuestInputSeq,
+                this.stats.fps,
+              ),
             );
           }
         });
@@ -1339,10 +1363,10 @@ export class ArenaApp {
       this.touchControls.setCooldowns(atkFrac, spFrac);
     }
     this.syncTouchControls();
-    this.bursts.update(simDt);
+    this.bursts.update(visualDt);
 
     // Lightweight pooled shader footstep rings while either fighter runs!
-    this.stepDustTimer += simDt;
+    this.stepDustTimer += visualDt;
     if (this.stepDustTimer >= 0.22) {
       this.stepDustTimer = 0;
       const groundY = ARENA_MAPS[this.activeMap].ice.topY;
@@ -1496,6 +1520,25 @@ export class ArenaApp {
     this.debug.triangles = metrics.triangles;
     this.debug.points = metrics.points;
     this.debug.renderer = { geometries: metrics.geometries, textures: metrics.textures, programs: metrics.programs };
+
+    if (this.network.role === 'local') {
+      this.netStatsEl.style.display = 'none';
+      this.latestHostFps = null;
+    } else {
+      if (this.network.role === 'guest') {
+        this.network.sendFps(fps);
+      }
+      const ping = this.network.rttMs !== null ? `${this.network.rttMs}ms` : '—';
+      const route = this.network.routeMode;
+      const hostFps = this.network.role === 'host' ? Math.round(fps) : this.latestHostFps ?? '—';
+      const guestFps = this.network.role === 'guest' ? Math.round(fps) : this.network.remoteFps ?? '—';
+      const corrText =
+        this.network.role === 'guest'
+          ? ` · Corr ${this.stageChars.guestPredictor.stats.lastError.toFixed(2)}m (max ${this.stageChars.guestPredictor.stats.maxError.toFixed(2)}m · ${this.stageChars.guestPredictor.stats.snaps}s)`
+          : '';
+      this.netStatsEl.textContent = `Ping ${ping} · ${route} · H ${hostFps} / G ${guestFps} FPS${corrText}`;
+      this.netStatsEl.style.display = 'block';
+    }
   }
 
   private syncOptionDebug(preset: QualityPreset): void {

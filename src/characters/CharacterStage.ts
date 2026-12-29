@@ -292,7 +292,8 @@ export class CharacterStage {
   }
 
   /** Produce a pure, JSON-serializable state snapshot for Phase 6 WebRTC replication. */
-  getSnapshot(tick: number, elapsed: number, mapId: MapId, lastGuestInputSeq = 0): MatchSimSnapshot {
+  getSnapshot(tick: number, elapsed: number, mapId: MapId, lastGuestInputSeq = 0, hostFps?: number): MatchSimSnapshot {
+    const r4 = (v: number) => Math.round(v * 10000) / 10000;
     const buildFighter = (
       id: 'p1' | 'p2',
       rig: CharacterRig,
@@ -300,20 +301,20 @@ export class CharacterStage {
       loc: LocomotionSnapshot | null,
     ): FighterSimSnapshot => ({
       id,
-      x: rig.locomotion.x,
-      z: rig.locomotion.z,
-      vx: rig.locomotion.vx,
-      vz: rig.locomotion.vz,
-      facingAngle: rig.locomotion.facingAngle,
-      speed: loc?.speed ?? 0,
+      x: r4(rig.locomotion.x),
+      z: r4(rig.locomotion.z),
+      vx: r4(rig.locomotion.vx),
+      vz: r4(rig.locomotion.vz),
+      facingAngle: r4(rig.locomotion.facingAngle),
+      speed: r4(loc?.speed ?? 0),
       hp: c.hp,
       maxHp: c.maxHp,
-      stamina: c.stamina,
+      stamina: Math.round(c.stamina * 10) / 10,
       maxStamina: c.maxStamina,
       guarding: c.guarding,
-      earthshatterCd: c.earthshatterCd,
-      boltCd: c.boltCd,
-      pulseCd: c.pulseCd,
+      earthshatterCd: Math.round(c.earthshatterCd * 100) / 100,
+      boltCd: Math.round(c.boltCd * 100) / 100,
+      pulseCd: Math.round(c.pulseCd * 100) / 100,
       statusText: c.statusText,
       activeState: loc?.state ?? 'idle',
       moveSeq: id === 'p1' ? this.p1MoveSeq : this.p2MoveSeq,
@@ -322,12 +323,13 @@ export class CharacterStage {
 
     return {
       tick,
-      elapsed,
+      elapsed: r4(elapsed),
       mapId,
       p1Archetype: this.combat.p1Archetype,
       p2Archetype: this.p2Archetype,
       koWinner: this.combat.koWinner,
       lastGuestInputSeq,
+      ...(hostFps !== undefined ? { hostFps: Math.round(hostFps) } : {}),
       p1: buildFighter('p1', this.p1, this.combat.p1, this.lastP1Snap),
       p2: buildFighter('p2', this.p2, this.combat.p2, this.lastP2Snap),
     };
@@ -426,8 +428,8 @@ export class CharacterStage {
       this.onRemoteArchetypeChange?.('p2', snapshot.p2Archetype);
     }
 
-    // Opponent (P1): interpolated ~100 ms in the past for smooth, jitter-free motion.
-    const opp = this.remoteOpponent.sample();
+    // Opponent (P1): interpolated smoothly with monotonic render clock (~100 ms behind).
+    const opp = this.remoteOpponent.sample(dt);
     if (opp) {
       this.p1.locomotion.x = opp.x;
       this.p1.locomotion.z = opp.z;

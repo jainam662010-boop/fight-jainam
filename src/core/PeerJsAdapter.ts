@@ -41,6 +41,7 @@ type NetMessage =
   | { readonly type: 'full' }
   | { readonly type: 'ping'; readonly t: number }
   | { readonly type: 'pong'; readonly t: number }
+  | { readonly type: 'fps'; readonly fps: number }
   | { readonly type: 'bg'; readonly hidden: boolean };
 
 const ROOM_PREFIX = 'frostspire-arena-';
@@ -86,6 +87,9 @@ export class PeerJsAdapter implements GameNetworkAdapter {
   private statusTickTimer: number | null = null;
   private heartbeatTimer: number | null = null;
   private readonly heartbeat = new HeartbeatMonitor();
+  private _routeMode: 'direct' | 'relay' | 'checking' = 'checking';
+  private _statsRttMs: number | null = null;
+  private _remoteFps: number | null = null;
   private connectStartMs = 0;
   private readonly onVisibility = (): void => {
     this.send({ type: 'bg', hidden: document.hidden });
@@ -93,6 +97,18 @@ export class PeerJsAdapter implements GameNetworkAdapter {
 
   get role(): NetworkRole {
     return this._role;
+  }
+
+  get routeMode(): 'direct' | 'relay' | 'checking' {
+    return this._routeMode;
+  }
+
+  get rttMs(): number | null {
+    return this.heartbeat.rttMs ?? this._statsRttMs;
+  }
+
+  get remoteFps(): number | null {
+    return this._remoteFps;
   }
 
   onStatus(handler: (status: NetworkStatus, message: string) => void): void {
@@ -384,8 +400,12 @@ export class PeerJsAdapter implements GameNetworkAdapter {
           const rType = String(remote?.['candidateType'] ?? '?');
           const proto = String(local?.['protocol'] ?? activePair['protocol'] ?? '?');
           const rttSec = Number(activePair['currentRoundTripTime']);
-          const pingText = Number.isFinite(rttSec) ? `${Math.round(rttSec * 1000)}ms` : '?ms';
-          const mode = lType === 'relay' || rType === 'relay' ? 'relay' : 'direct';
+          if (Number.isFinite(rttSec)) {
+            this._statsRttMs = Math.round(rttSec * 1000);
+          }
+          const pingText = this._statsRttMs !== null ? `${this._statsRttMs}ms` : '?ms';
+          const mode: 'relay' | 'direct' = lType === 'relay' || rType === 'relay' ? 'relay' : 'direct';
+          this._routeMode = mode;
           this.log(`SELECTED PAIR (${mode}): local=${lType} remote=${rType} proto=${proto} ping=${pingText}`);
           this.emitStatus('connected', `Connected (${mode}) · ${pingText}`);
         })
@@ -490,6 +510,12 @@ export class PeerJsAdapter implements GameNetworkAdapter {
         this.heartbeat.recordPong(msg.t, Date.now());
         return;
       }
+      if (msg.type === 'fps') {
+        if (Number.isFinite(msg.fps) && msg.fps >= 0 && msg.fps <= 360) {
+          this._remoteFps = Math.round(msg.fps);
+        }
+        return;
+      }
       if (msg.type === 'input' && this._role === 'host') {
         this.remoteInputHandler?.(sanitizeCommand(msg.cmd));
       } else if (msg.type === 'snapshot' && this._role === 'guest') {
@@ -585,6 +611,12 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     this.send({ type: 'leave' });
   }
 
+  sendFps(fps: number): void {
+    if (this.conn?.open && Number.isFinite(fps)) {
+      this.send({ type: 'fps', fps: Math.round(fps) });
+    }
+  }
+
   onRemoteInput(handler: (cmd: PlayerInputCommand) => void): void {
     this.remoteInputHandler = handler;
   }
@@ -633,6 +665,9 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     this.conn = null;
     this.peer = null;
     this.quickMatchSlotIndex = null;
+    this._routeMode = 'checking';
+    this._statsRttMs = null;
+    this._remoteFps = null;
     this._role = 'local';
   }
 }
