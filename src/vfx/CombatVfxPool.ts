@@ -186,11 +186,11 @@ export class CombatVfxPool {
 
   constructor(mobileLight = false) {
     this.group.name = 'combat_vfx_pool';
-    const ringCount = mobileLight ? 10 : 18;
-    const slashCount = mobileLight ? 4 : 6;
-    const mandalaCount = mobileLight ? 3 : 5;
-    const shardCount = mobileLight ? 18 : 42;
-    const spireCount = mobileLight ? 6 : 10;
+    const ringCount = mobileLight ? 18 : 26;
+    const slashCount = mobileLight ? 6 : 8;
+    const mandalaCount = mobileLight ? 4 : 6;
+    const shardCount = mobileLight ? 24 : 42;
+    const spireCount = mobileLight ? 8 : 12;
 
     for (let i = 0; i < ringCount; i += 1) {
       const mat = makeRingMat();
@@ -295,6 +295,7 @@ export class CombatVfxPool {
     tiltX = 0,
   ): void {
     const slot = this.slashes.find((s) => !s.active) ?? this.slashes[0]!;
+    slot.mesh.frustumCulled = false;
     slot.active = true;
     slot.elapsed = 0;
     slot.duration = 0.25;
@@ -411,6 +412,8 @@ export class CombatVfxPool {
   }
 
   spawnStepRing(x: number, groundY: number, z: number, colorA: string, colorB: string): void {
+    // Never steal an active combat VFX ring slot for a footstep dust ring!
+    if (!this.rings.some((r) => !r.active)) return;
     this.spawnRing(x, groundY + 0.04, z, colorA, colorB, 0.14, 0.62, 0.24, 0.42);
   }
 

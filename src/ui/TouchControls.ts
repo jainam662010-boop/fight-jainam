@@ -46,33 +46,31 @@ export function isTouchDevice(mode: TouchMode = getSavedTouchMode()): boolean {
 
 const CSS = `
 .tc{position:fixed;inset:0;z-index:18;pointer-events:none;user-select:none;-webkit-user-select:none;
-  font:800 13px system-ui,-apple-system,'Segoe UI',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#eef5ff}
+  font:700 12px system-ui,-apple-system,'Segoe UI',sans-serif;letter-spacing:.02em;color:#e4eaf2}
 .tc *{box-sizing:border-box;touch-action:none;-webkit-tap-highlight-color:transparent}
-.tc-zone{position:absolute;left:0;bottom:0;width:42%;height:70%;pointer-events:auto}
+.tc-zone{position:absolute;left:0;bottom:0;width:40%;height:68%;pointer-events:auto}
 .tc-base,.tc-nub{position:absolute;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
-.tc-base{width:128px;height:128px;border:2px solid rgba(216,157,84,0.72);background:rgba(12,20,34,0.42);
-  box-shadow:0 0 24px rgba(0,0,0,0.35),inset 0 0 18px rgba(94,200,255,0.12);
-  left:calc(96px + env(safe-area-inset-left));top:calc(100% - 96px - env(safe-area-inset-bottom))}
-.tc-nub{width:54px;height:54px;
-  background:radial-gradient(circle at 35% 30%,rgba(240,185,101,0.92),rgba(185,120,48,0.88));
-  border:2px solid rgba(255,235,200,0.55);box-shadow:0 4px 12px rgba(0,0,0,0.45);
-  left:50%;top:50%}
-.tc button{position:absolute;pointer-events:auto;border:2px solid rgba(216,157,84,0.82);
-  background:rgba(12,20,34,0.76);backdrop-filter:blur(8px);
-  color:#eef5ff;font:inherit;border-radius:50%;
-  box-shadow:0 8px 20px rgba(0,0,0,0.42);
+.tc-base{width:104px;height:104px;border:1px solid rgba(155,120,74,0.72);background:rgba(16,23,34,0.34);opacity:.48;
+  transition:opacity .12s ease;
+  left:calc(78px + env(safe-area-inset-left));top:calc(100% - 76px - env(safe-area-inset-bottom))}
+.tc-base.is-active{opacity:.95}
+.tc-nub{width:44px;height:44px;background:rgba(155,120,74,0.82);border:1px solid rgba(228,234,242,0.55);left:50%;top:50%}
+.tc button{position:absolute;pointer-events:auto;border:1px solid #9b784a;
+  background:rgba(16,23,34,0.82);
+  color:#e4eaf2;font:inherit;border-radius:50%;
   display:flex;align-items:center;justify-content:center;
   right:calc(var(--r) + env(safe-area-inset-right));bottom:calc(var(--b) + env(safe-area-inset-bottom));
-  transition:transform .08s ease,background .12s ease,border-color .12s ease}
-.tc button::after{content:'';position:absolute;inset:-4px;border-radius:50%;pointer-events:none;
+  transition:transform .08s ease,background .1s ease,border-color .1s ease}
+.tc button::after{content:'';position:absolute;inset:-3px;border-radius:50%;pointer-events:none;
   background:conic-gradient(var(--a) var(--cd,0deg),transparent 0);
-  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 0);
-  mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 0);
-  opacity:0;transition:opacity .12s ease}
+  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 0);
+  mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 0);
+  opacity:0;transition:opacity .1s ease}
 .tc button.is-cooling::after{opacity:.95}
-.tc button.is-cooling{opacity:.72}
-.tc button.on{background:var(--a);border-color:#fff;color:#0b101c;transform:scale(.92)}
-.tc .tc-full{width:44px;height:44px;top:max(8px,env(safe-area-inset-top));bottom:auto;left:50%;right:auto;margin-left:-22px;font-size:20px;border-color:rgba(165,210,255,0.45)}
+.tc button.is-cooling{opacity:.68}
+.tc button.on{background:var(--a);border-color:#e4eaf2;color:#0b101c;transform:scale(.93)}
+.tc .tc-full{width:38px;height:38px;border-radius:0;top:calc(52px + env(safe-area-inset-top));bottom:auto;
+  right:calc(10px + env(safe-area-inset-right));left:auto;margin-left:0;font-size:17px;border-color:#9b784a;opacity:.82}
 `;
 
 export async function goFullscreen(): Promise<void> {
@@ -125,6 +123,7 @@ export function mountTouchControls(parent: HTMLElement, o: TouchOptions): TouchC
 
   const endStick = () => {
     stick = null;
+    base.classList.remove('is-active');
     base.style.left = '';
     base.style.top = '';
     nub.style.left = '50%';
@@ -141,6 +140,7 @@ export function mountTouchControls(parent: HTMLElement, o: TouchOptions): TouchC
     const r = zone.getBoundingClientRect();
     ox = e.clientX;
     oy = e.clientY;
+    base.classList.add('is-active');
     base.style.left = `${ox - r.left}px`;
     base.style.top = `${oy - r.top}px`;
   };
@@ -168,18 +168,18 @@ export function mountTouchControls(parent: HTMLElement, o: TouchOptions): TouchC
   const layout: [Btn, string, number, number, number][] =
     o.fighter === 'p2'
       ? [
-          ['power1', 'Bolt', 20, 24, 80],
-          ['power2', 'Pulse', 26, 120, 68],
+          ['power1', 'Bolt', 16, 18, 70],
+          ['power2', 'Pulse', 22, 102, 60],
         ]
       : o.fighter === 'silva'
         ? [
-            ['power1', 'Ankh', 20, 24, 80],
-            ['power2', 'Guard', 26, 120, 68],
-            ['roll', 'Roll', 118, 28, 66],
+            ['power1', 'Ankh', 16, 18, 70],
+            ['power2', 'Guard', 22, 102, 60],
+            ['roll', 'Roll', 98, 22, 58],
           ]
         : [
-            ['power1', 'Quake', 20, 24, 80],
-            ['power2', 'Guard', 26, 120, 68],
+            ['power1', 'Quake', 16, 18, 70],
+            ['power2', 'Guard', 22, 102, 60],
           ];
   const btnMap = new Map<Btn, HTMLButtonElement>();
   for (const [id, label, r, b, size] of layout) {

@@ -122,7 +122,7 @@ export class CombatSystem {
   private readonly trailGeo = new SphereGeometry(0.22, 10, 8);
   private readonly flashLight = new PointLight('#ffaa55', 0, 14, 1.8);
   private readonly swordPosScratch = new Vector3();
-  private readonly earthVfx: EarthshatterVfx;
+  readonly earthVfx: EarthshatterVfx;
   readonly vfx: CombatVfxPool;
   private p1QuickSlashCd = 0;
   private p2QuickSlashCd = 0;

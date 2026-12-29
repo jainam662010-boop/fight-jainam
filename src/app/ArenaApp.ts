@@ -1227,9 +1227,13 @@ export class ArenaApp {
             spin: primary.spin || alt.spin,
           };
           this.stageChars.predictGuestStep(localCmd, fixedDt);
-          this.guestSendAccum += fixedDt;
           const hasAction =
             localCmd.light || localCmd.heavy || localCmd.roll || localCmd.slide || localCmd.power || localCmd.spin;
+          if (hasAction) {
+            // Instant 0ms local VFX/animation feedback for the guest's own actions!
+            this.stageChars.playLocalGuestActionPreview(localCmd);
+          }
+          this.guestSendAccum += fixedDt;
           if (hasAction || this.guestSendAccum >= 0.032) {
             this.guestSendAccum = 0;
             this.network.sendGuestInput(localCmd);

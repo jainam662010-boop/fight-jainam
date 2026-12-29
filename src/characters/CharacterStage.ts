@@ -42,6 +42,8 @@ export class CharacterStage {
   private remoteP2Archetype: FighterArchetype = 'brute';
   p2Archetype: FighterArchetype = 'brute';
   private remoteKoWinner: 'p1' | 'p2' | null = null;
+  private localGuestEchoSuppressUntil = new Map<string, number>();
+  private lastGuestEarthOwner: 'p1' | 'p2' = 'p1';
   readonly guestPredictor = new GuestPredictor(LOCOMOTION_PROFILES.p2);
   readonly remoteOpponent = new RemoteInterpolator(0.1);
   onRemoteArchetypeChange: ((slot: 'p1' | 'p2', archetype: FighterArchetype) => void) | null = null;
@@ -331,9 +333,86 @@ export class CharacterStage {
     };
   }
 
+  /** Spawn matching visual VFX for a move immediately (used for both instant guest self-feedback and host snapshot replication). */
+  private spawnMoveVfx(
+    slot: 'p1' | 'p2',
+    move: NonNullable<FighterSimSnapshot['lastMove']>,
+  ): void {
+    const rig = slot === 'p1' ? this.p1 : this.p2;
+    const yTop = this.arena.ice.topY;
+    const arch = slot === 'p1' ? this.combat.p1Archetype : this.p2Archetype;
+    const colB = arch === 'silva' ? '#ffd06b' : arch === 'brute' ? '#ff2255' : '#5ec8ff';
+    const colA = arch === 'silva' ? '#fff4cc' : arch === 'brute' ? '#ffd0d9' : '#ffffff';
+    rig.triggerMove(move);
+    if (move === 'light' || move === 'spin') {
+      this.combat.vfx.spawnSlash(rig.root.position.x, yTop + 1.12, rig.root.position.z, rig.locomotion.facingAngle, colA, colB, 1.28);
+    } else if (move === 'heavy' && arch !== 'brute') {
+      if (arch === 'paladin') {
+        this.lastGuestEarthOwner = slot;
+        const fx = rig.root.position.x + Math.sin(rig.locomotion.facingAngle) * 1.15;
+        const fz = rig.root.position.z + Math.cos(rig.locomotion.facingAngle) * 1.15;
+        this.combat.earthVfx.triggerImpact(fx, yTop, fz, rig.locomotion.facingAngle, 3.6);
+      } else {
+        this.combat.vfx.spawnRing(rig.root.position.x, yTop + 0.08, rig.root.position.z, '#ffffff', colB, 0.5, 4.2, 0.65, 0.94);
+        this.combat.vfx.spawnShards(rig.root.position.x, yTop + 0.35, rig.root.position.z, colA, colB, 14, 1.1, yTop);
+      }
+    } else if (move === 'cast_bolt') {
+      if (arch === 'silva') {
+        this.combat.vfx.spawnMandala(rig.root.position.x, yTop + 1.25, rig.root.position.z, rig.locomotion.facingAngle, '#fff4cc', '#ffd06b', 1.45, 0.8);
+      }
+      const fx = Math.sin(rig.locomotion.facingAngle);
+      const fz = Math.cos(rig.locomotion.facingAngle);
+      const bx = rig.root.position.x + fx * 0.9;
+      const bz = rig.root.position.z + fz * 0.9;
+      for (let step = 0; step < 3; step += 1) {
+        this.combat.vfx.spawnRing(bx + fx * step * 1.4, yTop + 1.25, bz + fz * step * 1.4, colA, colB, 0.25, 1.35, 0.42 + step * 0.08, 0.92, rig.locomotion.facingAngle);
+      }
+      this.combat.vfx.spawnShards(bx, yTop + 1.15, bz, colA, colB, 10, 0.95, yTop);
+    } else if (move === 'pulse') {
+      this.combat.vfx.spawnRing(rig.root.position.x, yTop + 0.08, rig.root.position.z, '#ffd0d9', '#ff2255', 0.45, 4.4, 0.55, 0.95);
+      this.combat.vfx.spawnSpireRing(rig.root.position.x, yTop, rig.root.position.z, '#ff4d6d', '#cc1138', 3.6);
+      this.combat.vfx.spawnShards(rig.root.position.x, yTop + 0.35, rig.root.position.z, '#ff4d6d', '#aa0e2e', 14, 1.1, yTop);
+    } else if (move === 'power') {
+      this.combat.vfx.spawnRing(rig.root.position.x, yTop + 0.08, rig.root.position.z, colA, colB, 0.5, arch === 'brute' ? 4.8 : 4.6, 0.68, 0.95);
+      if (arch === 'silva') {
+        this.combat.vfx.spawnMandala(rig.root.position.x, yTop + 1.25, rig.root.position.z, rig.locomotion.facingAngle, '#fff4cc', '#ffd06b', 1.85, 0.9);
+      } else if (arch === 'brute') {
+        this.combat.vfx.spawnRing(rig.root.position.x, yTop + 0.16, rig.root.position.z, '#ffffff', '#ff2255', 0.35, 4.8 * 0.72, 0.48, 0.88);
+      }
+      this.combat.vfx.spawnShards(rig.root.position.x, yTop + 0.85, rig.root.position.z, colA, colB, 12, 0.95, yTop);
+    } else if (move === 'dodge' || move === 'slide') {
+      this.combat.vfx.spawnDashWake(rig.root.position.x, yTop, rig.root.position.z, rig.locomotion.facingAngle, colA, colB);
+    }
+    this.onRemoteMoveVfx?.(slot, move);
+  }
+
+  /** Instant 0ms local visual prediction on the guest for your own attacks/powers (suppresses duplicate host echo briefly). */
+  playLocalGuestActionPreview(cmd: PlayerInputCommand): void {
+    const arch = this.p2Archetype;
+    const now = performance.now();
+    const fire = (move: NonNullable<FighterSimSnapshot['lastMove']>) => {
+      const until = this.localGuestEchoSuppressUntil.get(move) ?? 0;
+      if (now < until) return;
+      this.localGuestEchoSuppressUntil.set(move, now + 520);
+      this.p2.facePoint(this.p1.locomotion.x, this.p1.locomotion.z);
+      this.spawnMoveVfx('p2', move);
+    };
+    if (cmd.light) {
+      if (arch === 'brute') fire('cast_bolt');
+      else if (arch === 'silva') fire('cast_bolt');
+      else fire(this.combat.p2.earthshatterCd <= 0 ? 'heavy' : 'light');
+    }
+    if (cmd.heavy && arch === 'brute') fire('pulse');
+    if (cmd.power) fire('power');
+    if (cmd.roll) fire('dodge');
+    if (cmd.slide) fire('slide');
+  }
+
   /** Smoothly apply an authoritative host snapshot on the guest client. */
   applyRemoteSnapshot(snapshot: MatchSimSnapshot, dt: number): void {
-    // Always tick pooled VFX on the guest so replicated attacks, bolts, pulses & roars animate cleanly!
+    // Always tick pooled VFX AND EarthshatterVfx on the guest so EVERY move animates cleanly!
+    const earthHand = (this.lastGuestEarthOwner === 'p2' ? this.p2 : this.p1).sockets.handR;
+    this.combat.earthVfx.update(dt, earthHand);
     this.combat.vfx.update(dt);
     if (snapshot.p1Archetype && snapshot.p1Archetype !== this.remoteP1Archetype) {
       this.remoteP1Archetype = snapshot.p1Archetype;
@@ -378,51 +457,16 @@ export class CharacterStage {
       this.p2.player.update(dt);
     }
 
-    const applyMeta = (rig: CharacterRig, c: FighterStats, f: FighterSimSnapshot): void => {
+    const applyMeta = (_rig: CharacterRig, c: FighterStats, f: FighterSimSnapshot): void => {
       const lastSeq = f.id === 'p1' ? this.remoteP1MoveSeq : this.remoteP2MoveSeq;
       if (f.moveSeq !== undefined && f.moveSeq > lastSeq && f.lastMove) {
         if (f.id === 'p1') this.remoteP1MoveSeq = f.moveSeq;
         else this.remoteP2MoveSeq = f.moveSeq;
-        rig.triggerMove(f.lastMove);
-        // Spawn matching visual VFX & sound on the guest client immediately!
-        const yTop = this.arena.ice.topY;
-        const arch = f.id === 'p1' ? this.combat.p1Archetype : this.p2Archetype;
-        const colB = arch === 'silva' ? '#ffd06b' : arch === 'brute' ? '#ff2255' : '#5ec8ff';
-        const colA = arch === 'silva' ? '#fff4cc' : arch === 'brute' ? '#ffd0d9' : '#ffffff';
-        if (f.lastMove === 'light' || f.lastMove === 'spin') {
-          this.combat.vfx.spawnSlash(rig.root.position.x, yTop + 1.12, rig.root.position.z, rig.locomotion.facingAngle, colA, colB, 1.28);
-        } else if (f.lastMove === 'heavy' && arch !== 'brute') {
-          this.combat.vfx.spawnRing(rig.root.position.x, yTop + 0.08, rig.root.position.z, '#ffffff', colB, 0.5, 4.2, 0.65, 0.94);
-          this.combat.vfx.spawnShards(rig.root.position.x, yTop + 0.35, rig.root.position.z, colA, colB, 14, 1.1, yTop);
-        } else if (f.lastMove === 'cast_bolt') {
-          if (arch === 'silva') {
-            this.combat.vfx.spawnMandala(rig.root.position.x, yTop + 1.25, rig.root.position.z, rig.locomotion.facingAngle, '#fff4cc', '#ffd06b', 1.45, 0.8);
-          }
-          // Spawn a visual-only travelling bolt on the guest so Brute & Silva bolts fly visibly!
-          const fx = Math.sin(rig.locomotion.facingAngle);
-          const fz = Math.cos(rig.locomotion.facingAngle);
-          const bx = rig.root.position.x + fx * 0.9;
-          const bz = rig.root.position.z + fz * 0.9;
-          for (let step = 0; step < 3; step += 1) {
-            this.combat.vfx.spawnRing(bx + fx * step * 1.4, yTop + 1.25, bz + fz * step * 1.4, colA, colB, 0.25, 1.35, 0.42 + step * 0.08, 0.92, rig.locomotion.facingAngle);
-          }
-          this.combat.vfx.spawnShards(bx, yTop + 1.15, bz, colA, colB, 10, 0.95, yTop);
-        } else if (f.lastMove === 'pulse') {
-          this.combat.vfx.spawnRing(rig.root.position.x, yTop + 0.08, rig.root.position.z, '#ffd0d9', '#ff2255', 0.45, 4.4, 0.55, 0.95);
-          this.combat.vfx.spawnSpireRing(rig.root.position.x, yTop, rig.root.position.z, '#ff4d6d', '#cc1138', 3.6);
-          this.combat.vfx.spawnShards(rig.root.position.x, yTop + 0.35, rig.root.position.z, '#ff4d6d', '#aa0e2e', 14, 1.1, yTop);
-        } else if (f.lastMove === 'power') {
-          this.combat.vfx.spawnRing(rig.root.position.x, yTop + 0.08, rig.root.position.z, colA, colB, 0.5, arch === 'brute' ? 4.8 : 4.6, 0.68, 0.95);
-          if (arch === 'silva') {
-            this.combat.vfx.spawnMandala(rig.root.position.x, yTop + 1.25, rig.root.position.z, rig.locomotion.facingAngle, '#fff4cc', '#ffd06b', 1.85, 0.9);
-          } else if (arch === 'brute') {
-            this.combat.vfx.spawnRing(rig.root.position.x, yTop + 0.16, rig.root.position.z, '#ffffff', '#ff2255', 0.35, 4.8 * 0.72, 0.48, 0.88);
-          }
-          this.combat.vfx.spawnShards(rig.root.position.x, yTop + 0.85, rig.root.position.z, colA, colB, 12, 0.95, yTop);
-        } else if (f.lastMove === 'dodge' || f.lastMove === 'slide') {
-          this.combat.vfx.spawnDashWake(rig.root.position.x, yTop, rig.root.position.z, rig.locomotion.facingAngle, colA, colB);
+        const suppressed =
+          f.id === 'p2' && performance.now() < (this.localGuestEchoSuppressUntil.get(f.lastMove) ?? 0);
+        if (!suppressed) {
+          this.spawnMoveVfx(f.id, f.lastMove);
         }
-        this.onRemoteMoveVfx?.(f.id, f.lastMove);
       }
       c.hp = f.hp;
       c.maxHp = f.maxHp;
