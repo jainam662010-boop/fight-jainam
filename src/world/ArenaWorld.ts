@@ -1,4 +1,6 @@
 import { Group, Mesh, Scene, type Texture } from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { resolveAssetUrl } from '../assets/assetPaths';
 import { buildRuins, type RuinLayoutResult } from './ruins';
 import type { GlbAssetMap } from '../assets/GlbAssetLoader';
 import { Atmosphere } from '../atmosphere/Atmosphere';
@@ -33,6 +35,7 @@ export class ArenaWorld {
 
   private readonly environment: EnvironmentMap;
   private readonly maxAnisotropy: number;
+  private blenderMapGroup: Group | null = null;
   private readonly detailMeshes: Mesh[] = [];
   private readonly anisotropyTextures: Array<{ texture: Texture; cap: number }> = [];
 
@@ -71,6 +74,26 @@ export class ArenaWorld {
 
     this.collectDetailMeshes();
     this.collectAnisotropyTextures();
+    void this.loadBlenderMapOverlay();
+  }
+
+  private async loadBlenderMapOverlay(): Promise<void> {
+    try {
+      const loader = new GLTFLoader();
+      const gltf = await loader.loadAsync(resolveAssetUrl('assets/models/ruins/frostspire_map_v2.glb'));
+      const root = gltf.scene;
+      root.name = 'frostspire-blender-v2';
+      root.traverse((obj) => {
+        if (obj instanceof Mesh) {
+          obj.castShadow = !/Mountains|Cliffs/i.test(obj.name);
+          obj.receiveShadow = true;
+        }
+      });
+      this.blenderMapGroup = root;
+      this.scene.add(root);
+    } catch {
+      // Keep original procedural Frostspire Pass untouched if GLB fails to load.
+    }
   }
 
   /** Applies all runtime quality switches without rebuilding the scene. */
@@ -107,6 +130,10 @@ export class ArenaWorld {
 
   dispose(): void {
     this.details.dispose();
+    if (this.blenderMapGroup) {
+      this.scene.remove(this.blenderMapGroup);
+      this.blenderMapGroup = null;
+    }
     this.atmosphere.dispose();
     this.environment.dispose();
     this.lighting.dispose();
