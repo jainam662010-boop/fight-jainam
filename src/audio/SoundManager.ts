@@ -7,6 +7,7 @@ export type SoundId =
   | 'bolt_hit'
   | 'pulse'
   | 'parry'
+  | 'block'
   | 'sword_hit'
   | 'swing'
   | 'hurt'
@@ -25,6 +26,7 @@ const SOUND_FILES: Readonly<Record<SoundId, string>> = {
   bolt_hit: 'assets/audio/bolt_hit.mp3',
   pulse: 'assets/audio/pulse.mp3',
   parry: 'assets/audio/parry.mp3',
+  block: 'assets/audio/block.mp3',
   sword_hit: 'assets/audio/sword_hit.mp3',
   swing: 'assets/audio/swing.mp3',
   hurt: 'assets/audio/hurt.mp3',
@@ -267,6 +269,21 @@ export class SoundManager {
 
     if (id === 'swing') {
       this.playNoiseBurst(0.16, 1100 * pitch, v * 0.42);
+      return;
+    }
+
+    if (id === 'block') {
+      // Short dull shield/guard thud — intentionally distinct from bright ringing 'parry'.
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(190 * pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(75 * pitch, now + 0.09);
+      g.gain.setValueAtTime(v * 0.65, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      osc.connect(g);
+      osc.start(now);
+      osc.stop(now + 0.12);
+      this.playNoiseBurst(0.07, 480 * pitch, v * 0.34);
       return;
     }
 

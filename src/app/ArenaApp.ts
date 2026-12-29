@@ -408,11 +408,16 @@ export class ArenaApp {
         this.cameraFeel.punch(6.2);
     // Remove old square/dot bursts on parry/pulse/slash/bolt — CombatVfxPool drives shaped 3D shards & rings!
       } else if (ev.kind === 'parry') {
-        this.sound.play('parry', 0.9);
+        this.sound.play('parry', 0.96);
         this.hitStop.hit(0.13);
         this.impactSlowTimer = 0.14;
         this.cameraFeel.shake(0.5);
         this.cameraFeel.punch(4.0);
+      } else if (ev.kind === 'block') {
+        // Distinct dull/short feedback for normal block vs bright high-reward perfect parry!
+        this.sound.play('block', 0.76);
+        this.hitStop.hit(0.05);
+        this.cameraFeel.shake(0.24);
       } else if (ev.kind === 'pulse') {
         this.sound.play('pulse', 0.9);
         this.hitStop.hit(0.09);

@@ -916,10 +916,11 @@ export class CombatSystem {
               this.onImpact?.({ kind: 'parry', x: pr.x, y: pr.y, z: pr.z });
             } else {
               targetStats.stamina = Math.max(0, targetStats.stamina - 22);
-              this.vfx.spawnRing(pr.x, pr.y, pr.z, '#ffffff', '#5ec8ff', 0.35, 1.35, 0.32, 0.85, targetRig.locomotion.facingAngle);
-              this.vfx.spawnShards(pr.x, pr.y, pr.z, '#a8efff', '#3ac2ff', 6, 0.72, targetRig.root.position.y);
+              targetRig.playBlockReaction();
+              this.vfx.spawnRing(pr.x, pr.y, pr.z, '#d0d8e4', '#587898', 0.30, 1.05, 0.24, 0.72, targetRig.locomotion.facingAngle);
+              this.vfx.spawnShards(pr.x, pr.y, pr.z, '#b8c8dc', '#4a6b8a', 4, 0.55, targetRig.root.position.y);
               this.setBanner(targetStats, 'BLOCKED!');
-              this.onImpact?.({ kind: 'parry', x: pr.x, y: pr.y, z: pr.z });
+              this.onImpact?.({ kind: 'block', x: pr.x, y: pr.y, z: pr.z });
               remove = true;
             }
           } else {
