@@ -532,12 +532,23 @@ export class CharacterRig {
                 vals[i] = x0; // lock horizontal X
                 vals[i + 2] = z0; // lock horizontal Z
                 if (clipIsRoll) {
-                  // Prevent roll crouch frames from sinking underground while keeping the upward flip lift.
-                  vals[i + 1] = Math.max(y0, vals[i + 1]!);
+                  // Gently lift the tuck/flip without flattening the crouch or dipping underground.
+                  const dy = vals[i + 1]! - y0;
+                  vals[i + 1] = dy < 0 ? y0 + dy * 0.12 : y0 + dy * 0.85;
                 }
               }
               return t;
             });
+          // Speed up Silva Stone's slow 2.40s roll to a crisp 1.37s full somersault (never truncated mid-air!)
+          if (clipIsRoll && this.spec.modelPath.includes('p3_fate_knight_packed') && cloned.duration > 1.8) {
+            const rollSpeed = 1.75;
+            cloned.duration /= rollSpeed;
+            for (const track of cloned.tracks) {
+              for (let i = 0; i < track.times.length; i += 1) {
+                track.times[i] = track.times[i]! / rollSpeed;
+              }
+            }
+          }
           return cloned;
         });
 
@@ -808,7 +819,9 @@ export class CharacterRig {
     const clipDur = playedClip ? this.player.getClipDuration(playedClip) : 0;
     this.actionDuration =
       clipDur > 0.15
-        ? Math.min(clipDur, move === 'dodge' ? 1.45 : move === 'slide' ? 1.25 : 1.15)
+        ? move === 'dodge'
+          ? clipDur
+          : Math.min(clipDur, move === 'slide' ? 1.25 : 1.15)
         : move === 'slide'
           ? (this.spec.id === 'p1' ? 1.10 : 0.92)
           : move === 'dodge'

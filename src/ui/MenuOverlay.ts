@@ -214,8 +214,8 @@ export class MenuOverlay {
                 <span>NAME</span>
                 <input type="text" maxlength="16" value="${this.playerName.replace(/"/g, '&quot;')}" data-lobby-name aria-label="Player name" />
               </label>
-              <button type="button" class="lobby-icon-btn" data-lobby="settings" aria-label="Settings">SETTINGS</button>
-              <button type="button" class="lobby-icon-btn" data-lobby="fullscreen" aria-label="Toggle fullscreen">⛶</button>
+              <button type="button" class="lobby-icon-btn" data-lobby="settings" aria-label="Settings" style="width:44px;padding:0;font-size:19px">⚙</button>
+              <button type="button" class="lobby-icon-btn" data-lobby="fullscreen" aria-label="Toggle fullscreen" style="width:44px;padding:0;font-size:18px">⛶</button>
             </div>
           </header>
 

@@ -139,14 +139,23 @@ export function mountTouchControls(parent: HTMLElement, o: TouchOptions): TouchC
     if (e.pointerId === stick) endStick();
   };
 
-  const names: [string, string] =
-    o.fighter === 'p2' ? ['Bolt', 'Pulse'] : o.fighter === 'silva' ? ['Ankh', 'Guard'] : ['Quake', 'Guard'];
-  const layout: [Btn, string, number, number, number][] = [
-    ['power1', names[0], 24, 28, 82],
-    ['power2', names[1], 36, 120, 68],
-    ['roll', 'Roll', 120, 22, 66],
-    ['slide', 'Slide', 120, 102, 60],
-  ];
+  // Show ONLY moves that each fighter's GLB actually has clips for (zero dead buttons!).
+  const layout: [Btn, string, number, number, number][] =
+    o.fighter === 'p2'
+      ? [
+          ['power1', 'Bolt', 24, 30, 82],
+          ['power2', 'Pulse', 38, 124, 70],
+        ]
+      : o.fighter === 'silva'
+        ? [
+            ['power1', 'Ankh', 24, 30, 82],
+            ['power2', 'Guard', 36, 124, 68],
+            ['roll', 'Roll', 124, 24, 68],
+          ]
+        : [
+            ['power1', 'Quake', 24, 30, 82],
+            ['power2', 'Guard', 38, 124, 70],
+          ];
   const btnMap = new Map<Btn, HTMLButtonElement>();
   for (const [id, label, r, b, size] of layout) {
     const el = document.createElement('button');

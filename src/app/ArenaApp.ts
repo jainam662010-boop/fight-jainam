@@ -222,8 +222,11 @@ export class ArenaApp {
     });
     this.menu = new MenuOverlay(elements.hudRoot, {
       onStartLocal: (mapId) => {
+        // Fighter is already picked in the lobby — launch straight into the match (no duplicate select screen!).
         this.setMap(mapId);
-        this.openCharacterSelect(false);
+        this.resetMatch();
+        this.startIntroSweep();
+        this.startCountdown();
       },
       onOpenFighterSelect: () => {
         this.menu.show('hidden');

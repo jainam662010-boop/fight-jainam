@@ -34,9 +34,12 @@ const PEER_CONFIG = {
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
       { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun3.l.google.com:19302' },
+      { urls: 'stun:stun4.l.google.com:19302' },
       { urls: 'stun:stun.cloudflare.com:3478' },
     ],
-    iceCandidatePoolSize: 6,
+    iceCandidatePoolSize: 8,
+    iceTransportPolicy: 'all' as RTCIceTransportPolicy,
   },
 };
 
@@ -272,11 +275,25 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     // Surface WebRTC ICE state changes so network/NAT issues are visible immediately.
     const pc = (conn as unknown as { peerConnection?: RTCPeerConnection }).peerConnection;
     if (pc) {
+      pc.addEventListener('icegatheringstatechange', () => {
+        if (pc.iceGatheringState === 'gathering') {
+          this.emitStatus('connecting', 'Gathering network routes (ICE)…');
+        }
+      });
       pc.addEventListener('iceconnectionstatechange', () => {
         if (pc.iceConnectionState === 'checking') {
           this.emitStatus('connecting', 'Negotiating direct connection…');
+        } else if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+          if (!conn.open) {
+            this.emitStatus('connecting', 'Direct link found — opening game channel…');
+          }
         } else if (pc.iceConnectionState === 'failed') {
-          this.emitStatus('error', 'Network blocked P2P (NAT/firewall). Try same Wi-Fi or hotspot.');
+          this.emitStatus(
+            'error',
+            'Blocked by carrier NAT / firewall (5G ↔ Wi-Fi). Connect both devices to the same Wi-Fi/hotspot, or add a TURN relay.',
+          );
+        } else if (pc.iceConnectionState === 'disconnected') {
+          this.emitStatus('connecting', 'Network hiccup — waiting to recover…');
         }
       });
     }
