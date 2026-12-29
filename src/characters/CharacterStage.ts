@@ -4,7 +4,7 @@ import type { MapId } from '../arena/maps';
 import { CombatSystem, type FighterStats } from '../combat/CombatSystem';
 import type { PlayerInputCommand } from '../core/InputCommand';
 import { GuestPredictor, RemoteInterpolator } from '../core/NetReconciler';
-import type { FighterSimSnapshot, MatchSimSnapshot } from '../core/SimulationState';
+import type { FighterArchetype, FighterSimSnapshot, MatchSimSnapshot } from '../core/SimulationState';
 import { CHARACTER_SPECS, CharacterRig, type CharacterAudit, type CharacterId } from './CharacterRig';
 import { LOCOMOTION_PROFILES, type LocomotionSnapshot, type LocomotionState } from './LocomotionController';
 
@@ -38,12 +38,30 @@ export class CharacterStage {
   private p2LastMove: FighterSimSnapshot['lastMove'] = null;
   private remoteP1MoveSeq = 0;
   private remoteP2MoveSeq = 0;
-  private remoteP1Archetype: 'paladin' | 'silva' = 'paladin';
+  private remoteP1Archetype: FighterArchetype = 'paladin';
+  private remoteP2Archetype: FighterArchetype = 'brute';
+  p2Archetype: FighterArchetype = 'brute';
   private remoteKoWinner: 'p1' | 'p2' | null = null;
   readonly guestPredictor = new GuestPredictor(LOCOMOTION_PROFILES.p2);
   readonly remoteOpponent = new RemoteInterpolator(0.1);
-  onRemoteArchetypeChange: ((archetype: 'paladin' | 'silva') => void) | null = null;
+  onRemoteArchetypeChange: ((slot: 'p1' | 'p2', archetype: FighterArchetype) => void) | null = null;
+  onRemoteMoveVfx: ((slot: 'p1' | 'p2', move: NonNullable<FighterSimSnapshot['lastMove']>) => void) | null = null;
   onRemoteKO: ((winner: 'p1' | 'p2') => void) | null = null;
+
+  static modelPathFor(archetype: FighterArchetype): string {
+    if (archetype === 'silva') return 'assets/models/characters/p3_fate_knight_packed.glb';
+    if (archetype === 'brute') return 'assets/models/characters/p2_brute_packed.glb';
+    return 'assets/models/characters/p1_paladin_packed.glb';
+  }
+
+  setSlotArchetype(slot: 'p1' | 'p2', archetype: FighterArchetype): Promise<CharacterAudit> {
+    if (slot === 'p1') {
+      this.combat.p1Archetype = archetype === 'silva' ? 'silva' : 'paladin';
+      return this.p1.swapModel(CharacterStage.modelPathFor(archetype));
+    }
+    this.p2Archetype = archetype;
+    return this.p2.swapModel(CharacterStage.modelPathFor(archetype));
+  }
 
   private recordMove(id: 'p1' | 'p2', move: NonNullable<FighterSimSnapshot['lastMove']>): void {
     if (id === 'p1') {
@@ -322,6 +340,7 @@ export class CharacterStage {
       elapsed,
       mapId,
       p1Archetype: this.combat.p1Archetype,
+      p2Archetype: this.p2Archetype,
       koWinner: this.combat.koWinner,
       lastGuestInputSeq,
       p1: buildFighter('p1', this.p1, this.combat.p1, this.lastP1Snap),
@@ -331,10 +350,17 @@ export class CharacterStage {
 
   /** Smoothly apply an authoritative host snapshot on the guest client. */
   applyRemoteSnapshot(snapshot: MatchSimSnapshot, dt: number): void {
+    // Always tick pooled VFX on the guest so replicated attacks, bolts, pulses & roars animate cleanly!
+    this.combat.vfx.update(dt);
     if (snapshot.p1Archetype && snapshot.p1Archetype !== this.remoteP1Archetype) {
       this.remoteP1Archetype = snapshot.p1Archetype;
-      this.combat.p1Archetype = snapshot.p1Archetype;
-      this.onRemoteArchetypeChange?.(snapshot.p1Archetype);
+      this.combat.p1Archetype = snapshot.p1Archetype === 'silva' ? 'silva' : 'paladin';
+      this.onRemoteArchetypeChange?.('p1', snapshot.p1Archetype);
+    }
+    if (snapshot.p2Archetype && snapshot.p2Archetype !== this.remoteP2Archetype) {
+      this.remoteP2Archetype = snapshot.p2Archetype;
+      this.p2Archetype = snapshot.p2Archetype;
+      this.onRemoteArchetypeChange?.('p2', snapshot.p2Archetype);
     }
 
     // Opponent (P1): interpolated ~100 ms in the past for smooth, jitter-free motion.
@@ -374,6 +400,36 @@ export class CharacterStage {
         if (f.id === 'p1') this.remoteP1MoveSeq = f.moveSeq;
         else this.remoteP2MoveSeq = f.moveSeq;
         rig.triggerMove(f.lastMove);
+        // Spawn matching visual VFX & sound on the guest client immediately!
+        const yTop = this.arena.ice.topY;
+        const arch = f.id === 'p1' ? this.combat.p1Archetype : this.p2Archetype;
+        const colB = arch === 'silva' ? '#ffd06b' : arch === 'brute' ? '#ff2255' : '#5ec8ff';
+        const colA = arch === 'silva' ? '#fff4cc' : arch === 'brute' ? '#ffd0d9' : '#ffffff';
+        if (f.lastMove === 'light' || f.lastMove === 'spin') {
+          this.combat.vfx.spawnSlash(rig.root.position.x, yTop + 1.12, rig.root.position.z, rig.locomotion.facingAngle, colA, colB, 1.28);
+        } else if (f.lastMove === 'heavy' && arch !== 'brute') {
+          this.combat.vfx.spawnRing(rig.root.position.x, yTop + 0.08, rig.root.position.z, '#ffffff', colB, 0.5, 4.2, 0.65, 0.94);
+          this.combat.vfx.spawnShards(rig.root.position.x, yTop + 0.35, rig.root.position.z, colA, colB, 14, 1.1, yTop);
+        } else if (f.lastMove === 'cast_bolt') {
+          if (arch === 'silva') {
+            this.combat.vfx.spawnMandala(rig.root.position.x, yTop + 1.25, rig.root.position.z, rig.locomotion.facingAngle, '#fff4cc', '#ffd06b', 1.45, 0.8);
+          }
+          this.combat.vfx.spawnRing(rig.root.position.x, yTop + 1.15, rig.root.position.z, colA, colB, 0.25, 1.6, 0.38, 0.9, rig.locomotion.facingAngle);
+          this.combat.vfx.spawnShards(rig.root.position.x, yTop + 1.1, rig.root.position.z, colA, colB, 8, 0.85, yTop);
+        } else if (f.lastMove === 'pulse') {
+          this.combat.vfx.spawnRing(rig.root.position.x, yTop + 0.08, rig.root.position.z, '#ffd0d9', '#ff2255', 0.45, 4.4, 0.55, 0.95);
+          this.combat.vfx.spawnSpireRing(rig.root.position.x, yTop, rig.root.position.z, '#ff4d6d', '#cc1138', 3.6);
+          this.combat.vfx.spawnShards(rig.root.position.x, yTop + 0.35, rig.root.position.z, '#ff4d6d', '#aa0e2e', 14, 1.1, yTop);
+        } else if (f.lastMove === 'power') {
+          this.combat.vfx.spawnRing(rig.root.position.x, yTop + 0.08, rig.root.position.z, colA, colB, 0.5, 4.6, 0.68, 0.95);
+          if (arch === 'silva') {
+            this.combat.vfx.spawnMandala(rig.root.position.x, yTop + 1.25, rig.root.position.z, rig.locomotion.facingAngle, '#fff4cc', '#ffd06b', 1.85, 0.9);
+          }
+          this.combat.vfx.spawnShards(rig.root.position.x, yTop + 0.85, rig.root.position.z, colA, colB, 12, 0.95, yTop);
+        } else if (f.lastMove === 'dodge' || f.lastMove === 'slide') {
+          this.combat.vfx.spawnDashWake(rig.root.position.x, yTop, rig.root.position.z, rig.locomotion.facingAngle, colA, colB);
+        }
+        this.onRemoteMoveVfx?.(f.id, f.lastMove);
       }
       c.hp = f.hp;
       c.maxHp = f.maxHp;

@@ -1,6 +1,8 @@
 import type { MapId } from '../arena/maps';
 import type { PlayerId } from '../config/gameConfig';
 
+export type FighterArchetype = 'paladin' | 'silva' | 'brute';
+
 /**
  * Pure, JSON-serializable simulation snapshot produced at 60 Hz.
  * Ready to be sent over WebRTC (PeerJS) by the host in Phase 6.
@@ -31,7 +33,8 @@ export interface MatchSimSnapshot {
   readonly tick: number;
   readonly elapsed: number;
   readonly mapId: MapId;
-  readonly p1Archetype: 'paladin' | 'silva';
+  readonly p1Archetype: FighterArchetype;
+  readonly p2Archetype: FighterArchetype;
   readonly koWinner: 'p1' | 'p2' | null;
   readonly lastGuestInputSeq: number;
   readonly p1: FighterSimSnapshot;

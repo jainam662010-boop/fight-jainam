@@ -308,6 +308,10 @@ export class ArenaApp {
     });
     this.network.onRemotePick((id, locked, name) => {
       this.charSelect?.setOpponent(id);
+      const arch = id === 'p2' ? 'brute' : id === 'silva' ? 'silva' : 'paladin';
+      if (this.network.role === 'host') {
+        void this.stageChars.setSlotArchetype('p2', arch);
+      }
       this.menu.setOpponentSlot({
         name: name?.trim() || 'Opponent',
         fighter: (id === 'p2' || id === 'silva' ? id : 'p1'),
@@ -322,7 +326,19 @@ export class ArenaApp {
       if (cmd.seq > this.lastGuestInputSeq) {
         this.lastGuestInputSeq = cmd.seq;
       }
-      this.latestRemoteInput = cmd;
+      // OR-merge edge actions so back-to-back guest packets inside one frame NEVER drop button presses!
+      const prev = this.latestRemoteInput;
+      this.latestRemoteInput = prev
+        ? {
+            ...cmd,
+            light: prev.light || cmd.light,
+            heavy: prev.heavy || cmd.heavy,
+            roll: prev.roll || cmd.roll,
+            slide: prev.slide || cmd.slide,
+            power: prev.power || cmd.power,
+            spin: prev.spin || cmd.spin,
+          }
+        : cmd;
     });
     this.network.onRemoteSnapshot((snapshot) => {
       this.latestRemoteSnapshot = snapshot;
@@ -417,12 +433,25 @@ export class ArenaApp {
       this.bursts.spawn(loserPos.clone().set(loserPos.x, loserPos.y + 1.0, loserPos.z), 0xffcc66, 64, 6.2, 0.13, 0.9);
       this.showKoBanner(winner);
     };
-    this.stageChars.onRemoteArchetypeChange = (archetype) => {
-      const path =
-        archetype === 'silva'
-          ? 'assets/models/characters/p3_fate_knight_packed.glb'
-          : 'assets/models/characters/p1_paladin_packed.glb';
-      void this.stageChars.p1.swapModel(path);
+    this.stageChars.onRemoteArchetypeChange = (slot, archetype) => {
+      void this.stageChars.setSlotArchetype(slot, archetype);
+    };
+    this.stageChars.onRemoteMoveVfx = (_slot, move) => {
+      this.sound.unlock();
+      if (move === 'heavy') {
+        this.sound.play('earthshatter', 0.9);
+        this.cameraFeel.shake(0.75);
+      } else if (move === 'pulse') {
+        this.sound.play('pulse', 0.9);
+        this.cameraFeel.shake(0.65);
+      } else if (move === 'power') {
+        this.sound.play(_slot === 'p2' ? 'roar' : 'aegis', 0.92);
+        this.cameraFeel.shake(0.6);
+      } else if (move === 'cast_bolt') {
+        this.sound.play('bolt_cast', 0.8);
+      } else if (move === 'light') {
+        this.sound.play('swing', 0.72);
+      }
     };
     this.stageChars.onRemoteKO = (winner) => {
       this.sound.unlock();
@@ -594,6 +623,19 @@ export class ArenaApp {
   }
 
   private applyFighterPick(id: Fighter['id']): void {
+    const archetype = id === 'p2' ? 'brute' : id === 'silva' ? 'silva' : 'paladin';
+    if (this.network.role === 'host') {
+      // Online host always owns slot p1 — can pick ANY fighter (mirror matches supported!).
+      this.combatHud.setLocalPlayer('p1', id === 'silva' ? 'SILVA' : id === 'p2' ? 'BRUTE' : 'PALADIN');
+      void this.stageChars.setSlotArchetype('p1', archetype);
+      return;
+    }
+    if (this.network.role === 'guest') {
+      // Online guest always owns slot p2 — can pick ANY fighter (never changes host's model!).
+      this.combatHud.setLocalPlayer('p2', id === 'silva' ? 'SILVA' : id === 'p2' ? 'BRUTE' : 'PALADIN');
+      void this.stageChars.setSlotArchetype('p2', archetype);
+      return;
+    }
     if (id === 'silva') {
       this.stageChars.combat.p1Archetype = 'silva';
       this.setLocalPlayerSide('p1');
@@ -657,6 +699,19 @@ export class ArenaApp {
         this.menu.show('title');
       },
       onPreview: (id) => {
+        const arch = id === 'p2' ? 'brute' : id === 'silva' ? 'silva' : 'paladin';
+        if (this.selectOnline) {
+          // Online: ONLY preview & swap your own slot so mirror matches NEVER overwrite the rival!
+          const mySlot = this.network.role === 'guest' ? 'p2' : 'p1';
+          this.selectPreviewId = mySlot === 'p2' ? 'p2' : 'p1';
+          this.stageChars.p1.root.visible = mySlot === 'p1';
+          this.stageChars.p2.root.visible = mySlot === 'p2';
+          void this.stageChars.setSlotArchetype(mySlot, arch);
+          const rig = mySlot === 'p2' ? this.stageChars.p2 : this.stageChars.p1;
+          rig.player.playState('idle');
+          this.network.sendPick(id, false, this.menu.name);
+          return;
+        }
         this.selectPreviewId = id;
         const showP2 = id === 'p2';
         this.stageChars.p1.root.visible = !showP2;
@@ -670,7 +725,6 @@ export class ArenaApp {
         }
         const rig = showP2 ? this.stageChars.p2 : this.stageChars.p1;
         rig.player.playState('idle');
-        if (this.selectOnline) this.network.sendPick(id, false, this.menu.name);
       },
       onLock: (id) => {
         this.selectLocalLocked = true;
