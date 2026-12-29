@@ -92,17 +92,6 @@ export class Hud {
         <span class="model-status" data-model-status>Loading Knights…</span>
       </div>
 
-      <div class="touch-controls touch-controls--move-only" aria-label="Touch movement controls">
-        <div class="touch-pad">
-          <button type="button" class="touch-btn" data-move="0,-1" aria-label="Up">▲</button>
-          <div class="touch-pad__mid">
-            <button type="button" class="touch-btn" data-move="-1,0" aria-label="Left">◀</button>
-            <button type="button" class="touch-btn" data-move="1,0" aria-label="Right">▶</button>
-          </div>
-          <button type="button" class="touch-btn" data-move="0,1" aria-label="Down">▼</button>
-        </div>
-      </div>
-
       <button type="button" class="skip-intro" data-skip-intro hidden>Skip Preview (Esc)</button>
 
       <section class="quality" aria-label="Render quality">
@@ -153,19 +142,6 @@ export class Hud {
       this.mapButtons.set(id, btn);
       btn.addEventListener('click', () => this.callbacks.onSelectMap(id));
     }
-
-    this.root.querySelectorAll<HTMLButtonElement>('[data-move]').forEach((btn) => {
-      const [mx, mz] = (btn.dataset.move ?? '0,0').split(',').map(Number);
-      const start = (e: Event) => {
-        e.preventDefault();
-        this.callbacks.onMoveChange(mx!, mz!);
-      };
-      const stop = () => this.callbacks.onMoveChange(0, 0);
-      btn.addEventListener('pointerdown', start);
-      btn.addEventListener('pointerup', stop);
-      btn.addEventListener('pointerleave', stop);
-      btn.addEventListener('pointercancel', stop);
-    });
 
     this.windowKeydownHandler = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;

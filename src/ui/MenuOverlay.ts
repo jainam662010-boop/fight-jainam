@@ -1,6 +1,7 @@
 import { MAP_IDS, MAP_META, type MapId } from '../arena/maps';
 import { GAME_CHARACTERS } from '../config/gameConfig';
 import { QUALITY_LEVELS, QUALITY_PRESETS, type QualityLevel } from '../quality/presets';
+import { goFullscreen, isTouchDevice } from './TouchControls';
 
 export type MenuScreen = 'hidden' | 'title' | 'room' | 'select' | 'pause' | 'disconnect';
 
@@ -137,10 +138,12 @@ export class MenuOverlay {
         </div>
       `;
       this.backdrop.querySelector('[data-m="local"]')?.addEventListener('click', () => {
+        if (isTouchDevice()) void goFullscreen();
         this.show('hidden');
         this.callbacks.onStartLocal(this.selectedMap);
       });
       this.backdrop.querySelector('[data-m="online"]')?.addEventListener('click', () => {
+        if (isTouchDevice()) void goFullscreen();
         this.roomStatus = '';
         this.show('room');
       });

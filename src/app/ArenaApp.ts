@@ -22,7 +22,7 @@ import { DevDashboard, type DevSettings } from '../ui/DevDashboard';
 import { Hud } from '../ui/Hud';
 import { mountCharacterSelect, type CharacterSelectHandle, type Fighter } from '../ui/CharacterSelect';
 import { MenuOverlay } from '../ui/MenuOverlay';
-import { TouchControls } from '../ui/TouchControls';
+import { fitRenderer, isTouchDevice, mountTouchControls, type TouchControlsHandle } from '../ui/TouchControls';
 import { ArenaWorld } from '../world/ArenaWorld';
 import { WarArenaWorld } from '../world/WarArenaWorld';
 import { SoundManager } from '../audio/SoundManager';
@@ -82,7 +82,9 @@ export class ArenaApp {
   private lastStageSnap: CharacterStageSnapshot | null = null;
   private readonly hud: Hud;
   private readonly menu: MenuOverlay;
-  private readonly touchControls: TouchControls;
+  private touchControls: TouchControlsHandle | null = null;
+  private touchFighter: 'p1' | 'silva' | 'p2' | null = null;
+  private shadowsAutoDisabled = false;
   private readonly combatHud: CombatHud;
   private paused = false;
   private readonly hitStop = new HitStop();
@@ -250,6 +252,7 @@ export class ArenaApp {
       },
       onPauseChange: (paused) => {
         this.paused = paused;
+        this.syncTouchControls();
       },
       onRematch: () => this.requestRematch(),
       onMainMenu: () => this.returnToMainMenu(),
@@ -317,24 +320,8 @@ export class ArenaApp {
       this.latestRemoteInput = null;
       this.latestRemoteSnapshot = null;
     });
-    this.touchControls = new TouchControls(elements.hudRoot, {
-      onMove: (x, z, run) => {
-        this.input.setTouchMove(x, z);
-        this.input.setTouchRun(run);
-      },
-      onAction: (action) => {
-        this.sound.unlock();
-        // Touch controls always feed the local player's input slot ('p1');
-        // onFrame() routes 'p1' to P2 in local-as-Brute mode AND to the host in online guest mode!
-        if (action === 'power') {
-          this.input.queueAction('p1', this.localPlayer === 'p2' ? 'heavy' : 'light');
-        } else {
-          this.input.queueAction('p1', action);
-        }
-      },
-      onGuardChange: (active) => this.input.setTouchGuard(active),
-    });
     this.input.attach();
+    document.addEventListener('fullscreenchange', this.onResize);
 
     this.bursts = new Bursts(this.frostWorld.scene);
     this.cineTop = document.createElement('div');
@@ -460,6 +447,60 @@ export class ArenaApp {
     elements.stage.addEventListener('contextmenu', this.onContextMenu);
   }
 
+  private syncTouchControls(): void {
+    const fighter: 'p1' | 'silva' | 'p2' =
+      this.localPlayer === 'p2'
+        ? 'p2'
+        : this.stageChars.combat.p1Archetype === 'silva'
+          ? 'silva'
+          : 'p1';
+    const shouldShow =
+      isTouchDevice() &&
+      this.bootComplete &&
+      !this.menu.isOpen &&
+      !this.charSelect &&
+      !this.paused &&
+      !this.koWinner;
+
+    if (!shouldShow) {
+      if (this.touchControls) {
+        this.touchControls.destroy();
+        this.touchControls = null;
+        this.touchFighter = null;
+      }
+      return;
+    }
+
+    if (this.touchControls && this.touchFighter === fighter) return;
+    if (this.touchControls) {
+      this.touchControls.destroy();
+      this.touchControls = null;
+    }
+    this.touchFighter = fighter;
+    this.touchControls = mountTouchControls(this.elements.hudRoot, {
+      fighter,
+      onMove: (x, z, run) => {
+        this.input.setTouchMove(x, z);
+        this.input.setTouchRun(run);
+      },
+      onButton: (id, pressed) => {
+        this.sound.unlock();
+        if (id === 'power2') {
+          if (fighter === 'p2') {
+            if (pressed) this.input.queueAction('p1', 'heavy');
+          } else {
+            this.input.setTouchGuard(pressed);
+          }
+          return;
+        }
+        if (!pressed) return;
+        if (id === 'power1') this.input.queueAction('p1', 'light');
+        else if (id === 'roll') this.input.queueAction('p1', 'roll');
+        else if (id === 'slide') this.input.queueAction('p1', 'slide');
+      },
+    });
+  }
+
   private setLocalPlayerSide(side: 'p1' | 'p2'): void {
     this.localPlayer = side;
     this.stageChars.setActiveCharacter(side);
@@ -467,6 +508,7 @@ export class ArenaApp {
     this.smartCamera.reset();
     this.combatHud.setLocalPlayer(side);
     this.input.setCameraYaw(this.smartCamera.baseYaw);
+    this.syncTouchControls();
   }
 
   private startIntroSweep(): void {
@@ -890,11 +932,13 @@ export class ArenaApp {
     this.elements.stage.removeEventListener('wheel', this.onWheel);
     this.elements.stage.removeEventListener('contextmenu', this.onContextMenu);
     this.closeCharacterSelect(false);
+    document.removeEventListener('fullscreenchange', this.onResize);
     this.input.detach();
     this.network.dispose();
     this.sound.dispose();
     this.menu.dispose();
-    this.touchControls.dispose();
+    this.touchControls?.destroy();
+    this.touchControls = null;
     this.combatHud.dispose();
     this.dev.dispose();
     this.hud.dispose();
@@ -962,21 +1006,17 @@ export class ArenaApp {
     const width = Math.max(1, Math.round(rect.width || window.innerWidth || 1));
     const height = Math.max(1, Math.round(rect.height || window.innerHeight || 1));
     const dpr = window.devicePixelRatio || 1;
-    const isCoarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-    // Phones: never drop below 1.5x (up to 2.0x). Reduce shadows/fog before resolution.
-    const minPhonePR = isCoarse ? Math.min(dpr, 1.5) : 1;
-    const rawCap = Math.min(dpr, Math.max(this.quality.preset.pixelRatioCap, minPhonePR), 2);
-    const pixelRatio = Math.max(minPhonePR, Math.min(rawCap, this.autoDprCap));
+    const dprQuality = Math.max(0.5, Math.min(1, this.autoDprCap / 2));
+    const pixelRatio = Math.min(dpr, 2) * dprQuality;
 
-    if (!force && width === this.viewportWidth && height === this.viewportHeight && pixelRatio === this.appliedPixelRatio) {
+    if (!force && width === this.viewportWidth && height === this.viewportHeight && Math.abs(pixelRatio - this.appliedPixelRatio) < 0.01) {
       return;
     }
 
     this.viewportWidth = width;
     this.viewportHeight = height;
-    this.appliedPixelRatio = pixelRatio;
-
-    this.rendererHost.setViewport(width, height, pixelRatio);
+    const applied = fitRenderer(this.rendererHost.renderer, this.camera.camera, width, height, dprQuality);
+    this.appliedPixelRatio = applied;
     this.applyCameraPose();
 
     this.debug.pixelRatio = this.rendererHost.renderer.getPixelRatio();
@@ -1106,8 +1146,9 @@ export class ArenaApp {
       const c = this.localPlayer === 'p1' ? this.lastStageSnap.p1Combat : this.lastStageSnap.p2Combat;
       const atkFrac = this.localPlayer === 'p1' ? c.earthshatterCd / 5.0 : c.boltCd / 1.8;
       const spFrac = this.localPlayer === 'p1' ? 0 : c.pulseCd / 4.0;
-      this.touchControls.setCooldowns(atkFrac, spFrac);
+      this.touchControls?.setCooldowns(atkFrac, spFrac);
     }
+    this.syncTouchControls();
     this.bursts.update(simDt);
 
     // Lightweight pooled footstep dust puffs while either fighter runs!
@@ -1226,13 +1267,26 @@ export class ArenaApp {
   private updateTelemetry(): void {
     const metrics = this.rendererHost.metrics;
     const fps = this.stats.fps;
-    // Automatically step down pixel ratio only if sustained FPS drops below 20.
-    if (this.bootComplete && fps > 0 && fps < 20 && this.autoDprCap > 1.1) {
+    // Performance ladder when sustained FPS drops below 22:
+    // 1) Disable shadows first (no bloom pass exists in this renderer)
+    // 2) Step quality preset down (high -> medium -> low)
+    // 3) Only then lower DPR (fitRenderer keeps phone sharpness floor)
+    if (this.bootComplete && fps > 0 && fps < 22) {
       this.lowFpsStreak += 1;
       if (this.lowFpsStreak >= 4) {
         this.lowFpsStreak = 0;
-        this.autoDprCap = Math.max(1.1, Math.round((this.autoDprCap - 0.2) * 100) / 100);
-        this.applyViewport(true);
+        if (!this.shadowsAutoDisabled && this.rendererHost.renderer.shadowMap.enabled) {
+          this.shadowsAutoDisabled = true;
+          this.frostWorld.lighting.sun.castShadow = false;
+          this.rendererHost.renderer.shadowMap.enabled = false;
+        } else if (this.quality.current === 'high') {
+          this.quality.set('medium');
+        } else if (this.quality.current === 'medium') {
+          this.quality.set('low');
+        } else if (this.autoDprCap > 1.5) {
+          this.autoDprCap = Math.max(1.5, Math.round((this.autoDprCap - 0.15) * 100) / 100);
+          this.applyViewport(true);
+        }
       }
     } else if (fps >= 28) {
       this.lowFpsStreak = 0;
