@@ -2625,3 +2625,110 @@ html[data-screen='menu'] .mobile-controls {
     font-size: 10px !important;
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Flat Dark-Steel & Thin-Bronze Fight HUD (zero gradients/glow/blur/pills)   */
+/* -------------------------------------------------------------------------- */
+.combat-hud {
+  gap: 8px !important;
+  width: min(560px, calc(100vw - 180px)) !important;
+}
+
+.chud-card {
+  background: #101722 !important;
+  border: 1px solid #9b784a !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  padding: 6px 8px !important;
+}
+
+.chud-card--p2 {
+  border-color: #7c514a !important;
+}
+
+.chud-portrait {
+  border-radius: 0 !important;
+  background: #16202e !important;
+  border: 1px solid #9b784a !important;
+  color: #c9d8e8 !important;
+}
+
+.chud-portrait--p2 {
+  background: #23171b !important;
+  border-color: #9b5a55 !important;
+  color: #d8b4ad !important;
+}
+
+.chud-row {
+  font-family: system-ui, -apple-system, sans-serif !important;
+  font-size: 11px !important;
+  letter-spacing: 0.02em !important;
+  text-transform: none !important;
+  color: #e4eaf2 !important;
+  margin-bottom: 4px !important;
+}
+
+.chud-name {
+  font-family: var(--font-display) !important;
+  font-weight: 700 !important;
+}
+
+.chud-num {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: #c9a26e;
+}
+
+.chud-bar {
+  height: 8px !important;
+  border-radius: 0 !important;
+  background: #080c12 !important;
+  border: 1px solid #2b394c;
+  margin-bottom: 3px;
+}
+
+.chud-fill--p1 {
+  background: #4e9bc2 !important;
+  border-radius: 0 !important;
+}
+
+.chud-fill--p2 {
+  background: #b5454a !important;
+  border-radius: 0 !important;
+}
+
+.chud-trail {
+  background: #c8b08a !important;
+  border-radius: 0 !important;
+}
+
+.chud-stam {
+  height: 3px !important;
+  border-radius: 0 !important;
+  background: #080c12 !important;
+}
+
+.chud-sfill--p1 {
+  background: #7c9eb8 !important;
+}
+
+.chud-sfill--p2 {
+  background: #9b784a !important;
+}
+
+.chud-banner {
+  font-family: system-ui, -apple-system, sans-serif !important;
+  text-transform: none !important;
+  letter-spacing: 0.02em !important;
+  color: #c9a26e !important;
+}
+
+.chud-reset {
+  background: #101722 !important;
+  border: 1px solid #9b784a !important;
+  border-radius: 0 !important;
+  text-transform: none !important;
+  color: #e4eaf2 !important;
+  padding: 6px 12px !important;
+}

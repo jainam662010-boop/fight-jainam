@@ -92,6 +92,13 @@ export class SoundManager {
   private preloadRecordedSamples(): void {
     if (this.samplesPreloaded || !this.ctx) return;
     this.samplesPreloaded = true;
+    // Only probe optional MP3 sample paths when opted in (`frostspire.useAudioFiles = '1'`)
+    // so browsers never spam 18 HTTP 404 errors while files are absent from public/assets/audio/.
+    try {
+      if (window.localStorage?.getItem('frostspire.useAudioFiles') !== '1') return;
+    } catch {
+      return;
+    }
     const ctx = this.ctx;
     const variations: Partial<Record<SoundId, readonly string[]>> = {
       earthshatter: ['assets/audio/earthshatter_1.mp3', 'assets/audio/earthshatter_2.mp3', 'assets/audio/earthshatter_3.mp3'],

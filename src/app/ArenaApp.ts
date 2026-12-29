@@ -261,6 +261,9 @@ export class ArenaApp {
           this.network.sendPick(this.localPlayer === 'p2' ? 'p2' : this.stageChars.combat.p1Archetype === 'silva' ? 'silva' : 'p1', this.selectLocalLocked, name);
         }
       },
+      onTouchModeChange: () => {
+        this.syncTouchControls();
+      },
       onPauseChange: (paused) => {
         this.paused = paused;
         this.syncTouchControls();

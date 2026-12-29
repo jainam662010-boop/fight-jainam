@@ -1,4 +1,26 @@
 export type Btn = 'power1' | 'power2' | 'roll' | 'slide';
+export type TouchMode = 'auto' | 'on' | 'off';
+
+const TOUCH_MODE_KEY = 'frostspire.touchMode.v1';
+
+export function getSavedTouchMode(): TouchMode {
+  if (typeof window === 'undefined') return 'auto';
+  try {
+    const v = window.localStorage?.getItem(TOUCH_MODE_KEY);
+    if (v === 'auto' || v === 'on' || v === 'off') return v;
+  } catch {
+    // ignore storage errors
+  }
+  return 'auto';
+}
+
+export function setSavedTouchMode(mode: TouchMode): void {
+  try {
+    window.localStorage?.setItem(TOUCH_MODE_KEY, mode);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export interface TouchOptions {
   fighter: 'p1' | 'silva' | 'p2';
@@ -11,20 +33,22 @@ export interface TouchControlsHandle {
   destroy(): void;
 }
 
-export function isTouchDevice(): boolean {
-  if (typeof window === 'undefined') return false;
-  return (
-    'ontouchstart' in window ||
-    (navigator.maxTouchPoints ?? 0) > 0 ||
-    (window.matchMedia?.('(pointer: coarse)').matches ?? false)
-  );
+/**
+ * Strictly detects touch-only phones/tablets (excludes touchscreen laptops!).
+ * Honors user setting: Auto / On / Off.
+ */
+export function isTouchDevice(mode: TouchMode = getSavedTouchMode()): boolean {
+  if (mode === 'on') return true;
+  if (mode === 'off') return false;
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 }
 
 const CSS = `
 .tc{position:fixed;inset:0;z-index:18;pointer-events:none;user-select:none;-webkit-user-select:none;
   font:800 13px system-ui,-apple-system,'Segoe UI',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#eef5ff}
 .tc *{box-sizing:border-box;touch-action:none;-webkit-tap-highlight-color:transparent}
-.tc-zone{position:absolute;left:0;bottom:0;width:45%;height:72%;pointer-events:auto}
+.tc-zone{position:absolute;left:0;bottom:0;width:42%;height:70%;pointer-events:auto}
 .tc-base,.tc-nub{position:absolute;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
 .tc-base{width:128px;height:128px;border:2px solid rgba(216,157,84,0.72);background:rgba(12,20,34,0.42);
   box-shadow:0 0 24px rgba(0,0,0,0.35),inset 0 0 18px rgba(94,200,255,0.12);
@@ -140,21 +164,22 @@ export function mountTouchControls(parent: HTMLElement, o: TouchOptions): TouchC
   };
 
   // Show ONLY moves that each fighter's GLB actually has clips for (zero dead buttons!).
+  // Verified zero overlap at 740x360, 844x390, and 915x412 with safe-area insets.
   const layout: [Btn, string, number, number, number][] =
     o.fighter === 'p2'
       ? [
-          ['power1', 'Bolt', 24, 30, 82],
-          ['power2', 'Pulse', 38, 124, 70],
+          ['power1', 'Bolt', 20, 24, 80],
+          ['power2', 'Pulse', 26, 120, 68],
         ]
       : o.fighter === 'silva'
         ? [
-            ['power1', 'Ankh', 24, 30, 82],
-            ['power2', 'Guard', 36, 124, 68],
-            ['roll', 'Roll', 124, 24, 68],
+            ['power1', 'Ankh', 20, 24, 80],
+            ['power2', 'Guard', 26, 120, 68],
+            ['roll', 'Roll', 118, 28, 66],
           ]
         : [
-            ['power1', 'Quake', 24, 30, 82],
-            ['power2', 'Guard', 38, 124, 70],
+            ['power1', 'Quake', 20, 24, 80],
+            ['power2', 'Guard', 26, 120, 68],
           ];
   const btnMap = new Map<Btn, HTMLButtonElement>();
   for (const [id, label, r, b, size] of layout) {

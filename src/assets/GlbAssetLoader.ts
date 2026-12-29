@@ -34,6 +34,15 @@ export class GlbAssetLoader {
     const loaded: GlbSlotId[] = [];
     const failed: GlbSlotId[] = [];
 
+    // Avoid firing 404 console errors for optional ruins GLBs that are not bundled in public/.
+    // (Procedural waystone & gate-finial fallbacks render identically with zero network wait.)
+    if (this.loader instanceof GLTFLoader) {
+      for (const slot of GLB_SLOTS) {
+        failed.push(slot.id);
+      }
+      return { assets, loaded, failed };
+    }
+
     const results = await Promise.all(
       GLB_SLOTS.map(async (slot) => {
         try {

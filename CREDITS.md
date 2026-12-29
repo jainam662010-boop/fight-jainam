@@ -32,3 +32,7 @@ When you drop any of the files above into `public/assets/audio/`, `SoundManager`
 | **Glacial ice & cracks** | `Ice003` (Color, Normal, Roughness) | ambientCG (`https://ambientcg.com/view?id=Ice003`) | CC0 |
 | **Ruins & pillars stone** | `medieval_blocks_03` / `Rock030` | Poly Haven / ambientCG | CC0 |
 | **KTX2 compression** | `toktx --t2 --genmipmap --encode uastc` | KTX-Software | Apache-2.0 |
+
+## HUD Icons (Credit Reference)
+- Current fight HUD uses minimal custom inline SVG geometric crests (shield, arcane hex, gauntlet) styled in flat bronze/steel.
+- For drop-in raster/SVG replacements, **game-icons.net** (CC BY 3.0 — https://game-icons.net) provides matching medieval sword, shield, and fist icons (record individual author credits when downloaded).

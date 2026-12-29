@@ -1,7 +1,7 @@
 import { MAP_META, type MapId } from '../arena/maps';
 import { QUALITY_LEVELS, QUALITY_PRESETS, type QualityLevel } from '../quality/presets';
 import { FIGHTERS, type Fighter } from './CharacterSelect';
-import { goFullscreen, isTouchDevice } from './TouchControls';
+import { getSavedTouchMode, goFullscreen, isTouchDevice, setSavedTouchMode, type TouchMode } from './TouchControls';
 
 export type MenuScreen = 'hidden' | 'title' | 'room-create' | 'room-join' | 'quickmatch' | 'settings' | 'pause' | 'disconnect';
 export type LobbyMode = 'local' | 'online' | 'create' | 'join';
@@ -30,6 +30,7 @@ export interface MenuCallbacks {
   onJoinRoom(code: string): void;
   onQuickMatch(): void;
   onNameChange?(name: string): void;
+  onTouchModeChange?(mode: TouchMode): void;
 }
 
 const NAME_STORAGE_KEY = 'frostspire.playerName.v1';
@@ -73,6 +74,7 @@ export class MenuOverlay {
   private selectedMap: MapId = 'frostspire';
   private selectedFighter: Fighter['id'] = 'p1';
   private selectedQuality: QualityLevel = 'medium';
+  private touchMode: TouchMode = getSavedTouchMode();
   private playerName: string = loadSavedName();
   private opponentSlot: LobbyPlayerSlot | null = null;
   private muted = false;
@@ -551,6 +553,14 @@ export class MenuOverlay {
                 </button>
               `).join('')}
             </div>
+            <div class="lobby-section-label" style="margin-top:6px">Touch controls</div>
+            <div class="lobby-row">
+              ${(['auto', 'on', 'off'] as const).map((m) => `
+                <button type="button" class="lobby-sub-btn ${m === this.touchMode ? 'is-active' : ''}" data-p-touch="${m}">
+                  ${m === 'auto' ? 'Auto' : m === 'on' ? 'On' : 'Off'}
+                </button>
+              `).join('')}
+            </div>
             ${isPause ? `<button type="button" class="lobby-action-btn" data-p="menu">MAIN MENU</button>` : ''}
           </div>
         </div>
@@ -591,6 +601,16 @@ export class MenuOverlay {
           const level = btn.dataset.pQ as QualityLevel;
           this.selectedQuality = level;
           this.callbacks.onSelectQuality(level);
+          this.render();
+        });
+      });
+      this.backdrop.querySelectorAll<HTMLButtonElement>('[data-p-touch]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.callbacks.onMenuClick();
+          const mode = btn.dataset.pTouch as TouchMode;
+          this.touchMode = mode;
+          setSavedTouchMode(mode);
+          this.callbacks.onTouchModeChange?.(mode);
           this.render();
         });
       });
