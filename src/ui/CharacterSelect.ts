@@ -47,6 +47,7 @@ export const FIGHTERS: Fighter[] = [
 export interface SelectOptions {
   onPreview: (id: Fighter['id']) => void;
   onLock: (id: Fighter['id']) => void;
+  onBack?: () => void;
   seconds?: number;
   initialId?: Fighter['id'];
 }
@@ -128,15 +129,24 @@ const CSS = `
 .cs-tile[data-foe]{box-shadow:inset 0 0 0 2px var(--bronze),0 8px 20px rgba(0,0,0,0.35)}
 .cs-lock{
   min-width:260px;min-height:52px;padding:0 28px;
-  border-radius:11px;
-  background:linear-gradient(135deg,#f0b965,#d88438);
-  color:#110b04 !important;
+  border:1.5px solid #5ec8ff;
+  clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px);
+  background:linear-gradient(180deg,#1c3854,#0d1d2e);
+  color:#eaf6ff !important;
   font-size:16px !important;
   font-weight:900 !important;
   letter-spacing:.14em !important;
-  box-shadow:0 10px 26px rgba(216,132,56,0.36);
+  box-shadow:0 0 22px rgba(94,200,255,0.28),inset 0 1px 0 rgba(255,255,255,0.22);
 }
-.cs-lock:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 12px 30px rgba(240,185,101,0.48)}
+.cs-lock:hover:not(:disabled){transform:translateY(-1px);border-color:#c99654;box-shadow:0 0 28px rgba(94,200,255,0.45)}
+.cs-back{
+  position:absolute;left:max(18px,env(safe-area-inset-left));top:max(14px,env(safe-area-inset-top));
+  min-height:42px;padding:0 16px;
+  background:rgba(12,20,34,0.88);border:1px solid rgba(201,150,84,0.55) !important;
+  color:#eaf6ff;font-size:12px !important;letter-spacing:.12em;
+  clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);
+}
+.cs-back:hover{border-color:#5ec8ff !important;background:rgba(20,38,60,0.92)}
 .cs button:disabled{opacity:.52;cursor:default;transform:none}
 .cs button:focus-visible{outline:2.5px solid #fff;outline-offset:3px}
 @media (max-height:500px){
@@ -179,6 +189,7 @@ export function mountCharacterSelect(
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-label', 'Character select');
   root.innerHTML = `
+    ${opts.onBack ? '<button type="button" class="cs-back" data-cs-back>← BACK</button>' : ''}
     <div class="cs-head">
       <div class="cs-eyebrow">Frostspire Arena</div>
       <h1>Choose your fighter <span></span></h1>
@@ -269,6 +280,7 @@ export function mountCharacterSelect(
   };
   window.addEventListener('keydown', onKey);
   lock.onclick = confirm;
+  root.querySelector('[data-cs-back]')?.addEventListener('click', () => opts.onBack?.());
   select(startIdx);
 
   return {

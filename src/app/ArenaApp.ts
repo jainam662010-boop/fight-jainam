@@ -215,27 +215,17 @@ export class ArenaApp {
         this.setMap(mapId);
         this.openCharacterSelect(false);
       },
+      onOpenFighterSelect: () => {
+        this.menu.show('hidden');
+        this.openCharacterSelect(false, true);
+      },
       onSelectMap: (mapId) => this.setMap(mapId),
       onSelectFighter: (fighter) => {
-        if (fighter === 'silva') {
-          this.stageChars.combat.p1Archetype = 'silva';
-          this.setLocalPlayerSide('p1');
-          this.combatHud.setLocalPlayer('p1', 'SILVA');
-          void this.stageChars.p1.swapModel('assets/models/characters/p3_fate_knight_packed.glb').then(() => {
-            this.stageChars.p1.playVictory();
-          });
-          this.sound.play('parry', 0.9);
-          return;
-        }
-        if (fighter === 'p1') {
-          this.stageChars.combat.p1Archetype = 'paladin';
-          this.combatHud.setLocalPlayer('p1', 'PALADIN');
-          void this.stageChars.p1.swapModel('assets/models/characters/p1_paladin_packed.glb');
-        }
-        this.setLocalPlayerSide(fighter);
-        const rig = fighter === 'p1' ? this.stageChars.p1 : this.stageChars.p2;
+        this.applyFighterPick(fighter);
+        this.menu.setFighter(fighter);
+        const rig = fighter === 'p2' ? this.stageChars.p2 : this.stageChars.p1;
         rig.playVictory();
-        this.sound.play(fighter === 'p1' ? 'swing' : 'bolt_cast', 0.85);
+        this.sound.play(fighter === 'p2' ? 'bolt_cast' : 'swing', 0.85);
       },
       onSelectQuality: (level) => this.quality.set(level),
       onToggleMute: () => {
@@ -249,6 +239,14 @@ export class ArenaApp {
       onMenuClick: () => {
         this.sound.unlock();
         this.sound.play('click', 0.65);
+      },
+      onMenuHover: () => {
+        this.sound.play('click', 0.16);
+      },
+      onNameChange: (name) => {
+        if (this.network.role !== 'local') {
+          this.network.sendPick(this.localPlayer === 'p2' ? 'p2' : this.stageChars.combat.p1Archetype === 'silva' ? 'silva' : 'p1', this.selectLocalLocked, name);
+        }
       },
       onPauseChange: (paused) => {
         this.paused = paused;
@@ -285,8 +283,13 @@ export class ArenaApp {
         this.menu.show('disconnect');
       }
     });
-    this.network.onRemotePick((id, locked) => {
+    this.network.onRemotePick((id, locked, name) => {
       this.charSelect?.setOpponent(id);
+      this.menu.setOpponentSlot({
+        name: name?.trim() || 'Opponent',
+        fighter: (id === 'p2' || id === 'silva' ? id : 'p1'),
+        ready: locked,
+      });
       if (locked) {
         this.selectRemoteLocked = true;
         this.tryStartAfterSelect();
@@ -617,7 +620,7 @@ export class ArenaApp {
     this.closeCharacterSelect(true);
   }
 
-  private openCharacterSelect(online: boolean): void {
+  private openCharacterSelect(online: boolean, returnToLobbyOnLock = false): void {
     this.closeCharacterSelect(false);
     this.selectOnline = online;
     this.selectLocalLocked = false;
@@ -626,6 +629,7 @@ export class ArenaApp {
     this.remoteModelsReady = !online;
     this.lastGuestInputSeq = 0;
     this.paused = true;
+    document.documentElement.dataset.screen = 'menu';
     this.input.detach();
     this.input.setTouchMove(0, 0);
     this.input.setTouchGuard(false);
@@ -634,6 +638,10 @@ export class ArenaApp {
     this.charSelect = mountCharacterSelect(this.elements.hudRoot, {
       seconds: online ? 30 : 0,
       initialId: this.localPlayer === 'p2' ? 'p2' : this.stageChars.combat.p1Archetype === 'silva' ? 'silva' : 'p1',
+      onBack: () => {
+        this.closeCharacterSelect(false);
+        this.menu.show('title');
+      },
       onPreview: (id) => {
         this.selectPreviewId = id;
         const showP2 = id === 'p2';
@@ -648,14 +656,20 @@ export class ArenaApp {
         }
         const rig = showP2 ? this.stageChars.p2 : this.stageChars.p1;
         rig.player.playState('idle');
-        if (this.selectOnline) this.network.sendPick(id, false);
+        if (this.selectOnline) this.network.sendPick(id, false, this.menu.name);
       },
       onLock: (id) => {
         this.selectLocalLocked = true;
         this.applyFighterPick(id);
+        this.menu.setFighter(id);
         this.sound.unlock();
         this.sound.play('parry', 0.8);
-        if (this.selectOnline) this.network.sendPick(id, true);
+        if (returnToLobbyOnLock && !online) {
+          this.closeCharacterSelect(false);
+          this.menu.show('title');
+          return;
+        }
+        if (this.selectOnline) this.network.sendPick(id, true, this.menu.name);
         this.tryStartAfterSelect();
       },
     });
@@ -712,6 +726,7 @@ export class ArenaApp {
     this.input.attach();
     this.paused = false;
     if (startMatch) {
+      document.documentElement.dataset.screen = 'fight';
       this.resetMatch();
       if (!this.selectOnline) this.startIntroSweep();
       this.startCountdown();
@@ -747,6 +762,8 @@ export class ArenaApp {
     this.koBanner = null;
     this.cineTop.classList.remove('is-active');
     this.cineBot.classList.remove('is-active');
+    this.stageChars.p1.root.visible = true;
+    this.stageChars.p2.root.visible = true;
     this.stageChars.combat.reset();
     this.stageChars.resetPositions();
     this.smartCamera.reset();
@@ -779,12 +796,18 @@ export class ArenaApp {
       <div style="font-size:13px;letter-spacing:.26em;color:${subColor};font-weight:800;margin-bottom:6px">${youWon ? 'VICTORY' : 'DEFEAT'}</div>
       <div style="font-size:32px;font-weight:900;letter-spacing:.08em;margin-bottom:10px">${title}</div>
       <div data-ko-rematch-status style="font-size:12px;color:#b8d9f8;min-height:18px;margin-bottom:10px"></div>
-      <div style="display:flex;gap:10px;justify-content:center">
-        <button type="button" data-ko-rematch style="pointer-events:auto;background:linear-gradient(135deg,#ffb347,#ff6a3d);color:#140c06;border:none;border-radius:10px;padding:10px 22px;font-size:13px;font-weight:900;letter-spacing:.12em;cursor:pointer">REMATCH</button>
-        <button type="button" data-ko-menu style="pointer-events:auto;background:rgba(20,34,52,0.9);color:#eaf6ff;border:1px solid rgba(180,220,255,0.34);border-radius:10px;padding:10px 18px;font-size:13px;font-weight:800;letter-spacing:.1em;cursor:pointer">MENU</button>
+      <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+        <button type="button" data-ko-rematch style="pointer-events:auto;background:linear-gradient(180deg,#1b3b5c,#0d2034);color:#eef5ff;border:1.5px solid #5ec8ff;padding:10px 22px;font-size:13px;font-weight:900;letter-spacing:.12em;cursor:pointer;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)">REMATCH</button>
+        <button type="button" data-ko-fighter style="pointer-events:auto;background:rgba(15,25,42,0.92);color:#eef5ff;border:1px solid rgba(201,150,84,0.68);padding:10px 18px;font-size:13px;font-weight:800;letter-spacing:.1em;cursor:pointer;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)">CHANGE FIGHTER</button>
+        <button type="button" data-ko-menu style="pointer-events:auto;background:rgba(15,25,42,0.92);color:#eaf6ff;border:1px solid rgba(155,210,255,0.34);padding:10px 18px;font-size:13px;font-weight:800;letter-spacing:.1em;cursor:pointer;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)">MAIN MENU</button>
       </div>
     `;
     div.querySelector('[data-ko-rematch]')?.addEventListener('click', () => this.requestRematch());
+    div.querySelector('[data-ko-fighter]')?.addEventListener('click', () => {
+      this.koBanner?.remove();
+      this.koBanner = null;
+      this.openCharacterSelect(this.network.role !== 'local');
+    });
     div.querySelector('[data-ko-menu]')?.addEventListener('click', () => {
       this.returnToMainMenu();
       this.menu.show('title');
@@ -1165,17 +1188,20 @@ export class ArenaApp {
       }
     }
 
-    // Character select turntable OR preview shot OR mouse-orbit action camera
-    if (this.charSelect) {
-      const c = this.selectPreviewId === 'p2' ? this.stageChars.p2 : this.stageChars.p1;
-      const angle = this.sceneTime * 0.42;
+    // Character select turntable OR main lobby centered idle hero OR preview shot
+    if (this.charSelect || this.menu.current === 'title' || this.menu.current === 'settings') {
+      const c = (this.charSelect ? this.selectPreviewId === 'p2' : this.localPlayer === 'p2') ? this.stageChars.p2 : this.stageChars.p1;
+      const other = c === this.stageChars.p1 ? this.stageChars.p2 : this.stageChars.p1;
+      if (!c.root.visible) c.root.visible = true;
+      if (other.root.visible && this.menu.current === 'title') other.root.visible = false;
+      const angle = this.sceneTime * 0.28;
       c.player.update(rawDelta);
       this.camera.camera.position.set(
-        c.root.position.x + Math.sin(angle) * 4.4,
-        c.root.position.y + 1.85,
-        c.root.position.z + Math.cos(angle) * 4.4,
+        c.root.position.x + Math.sin(angle) * 4.15,
+        c.root.position.y + 1.65,
+        c.root.position.z + Math.cos(angle) * 4.15,
       );
-      this.camera.camera.lookAt(c.root.position.x, c.root.position.y + 1.15, c.root.position.z);
+      this.camera.camera.lookAt(c.root.position.x, c.root.position.y + 1.05, c.root.position.z);
     } else if (this.dev.current.cameraPreview) {
       const c = this.stageChars.getActive();
       const angle = this.sceneTime * 0.25;

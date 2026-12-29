@@ -16,7 +16,7 @@ export type NetworkStatus =
 type NetMessage =
   | { readonly type: 'input'; readonly cmd: PlayerInputCommand }
   | { readonly type: 'snapshot'; readonly snapshot: MatchSimSnapshot }
-  | { readonly type: 'pick'; readonly id: string; readonly locked: boolean }
+  | { readonly type: 'pick'; readonly id: string; readonly locked: boolean; readonly name?: string }
   | { readonly type: 'ready' }
   | { readonly type: 'rematch' }
   | { readonly type: 'leave' }
@@ -45,7 +45,7 @@ export class PeerJsAdapter implements GameNetworkAdapter {
   private conn: DataConnection | null = null;
   private remoteInputHandler: ((cmd: PlayerInputCommand) => void) | null = null;
   private remoteSnapshotHandler: ((snapshot: MatchSimSnapshot) => void) | null = null;
-  private remotePickHandler: ((id: string, locked: boolean) => void) | null = null;
+  private remotePickHandler: ((id: string, locked: boolean, name?: string) => void) | null = null;
   private remoteReadyHandler: (() => void) | null = null;
   private remoteRematchHandler: (() => void) | null = null;
   private remoteLeaveHandler: (() => void) | null = null;
@@ -195,7 +195,7 @@ export class PeerJsAdapter implements GameNetworkAdapter {
       } else if (msg.type === 'snapshot' && this._role === 'guest') {
         this.remoteSnapshotHandler?.(msg.snapshot);
       } else if (msg.type === 'pick') {
-        this.remotePickHandler?.(msg.id, msg.locked);
+        this.remotePickHandler?.(msg.id, msg.locked, msg.name);
       } else if (msg.type === 'ready') {
         this.remoteReadyHandler?.();
       } else if (msg.type === 'rematch') {
@@ -242,8 +242,8 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     }
   }
 
-  sendPick(id: string, locked: boolean): void {
-    this.send({ type: 'pick', id, locked });
+  sendPick(id: string, locked: boolean, name?: string): void {
+    this.send({ type: 'pick', id, locked, name });
   }
 
   sendReady(): void {
@@ -266,7 +266,7 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     this.remoteSnapshotHandler = handler;
   }
 
-  onRemotePick(handler: (id: string, locked: boolean) => void): void {
+  onRemotePick(handler: (id: string, locked: boolean, name?: string) => void): void {
     this.remotePickHandler = handler;
   }
 
