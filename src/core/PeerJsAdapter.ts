@@ -59,6 +59,9 @@ export class PeerJsAdapter implements GameNetworkAdapter {
   private remoteRematchHandler: (() => void) | null = null;
   private remoteLeaveHandler: (() => void) | null = null;
   private statusHandler: ((status: NetworkStatus, message: string) => void) | null = null;
+  private debugLogHandler: ((lines: readonly string[]) => void) | null = null;
+  private readonly debugLines: string[] = [];
+  private debugStartMs = Date.now();
   private _role: NetworkRole = 'local';
   private connectTimer: number | null = null;
   private statusTickTimer: number | null = null;
@@ -75,7 +78,32 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     this.statusHandler = handler;
   }
 
+  onDebugLog(handler: (lines: readonly string[]) => void): void {
+    this.debugLogHandler = handler;
+    handler(this.debugLines);
+  }
+
+  getDebugLines(): readonly string[] {
+    return this.debugLines;
+  }
+
+  private resetLog(label: string): void {
+    this.debugStartMs = Date.now();
+    this.debugLines.length = 0;
+    this.log(`START ${label} (ua=${/Android|iPhone|iPad/i.test(navigator.userAgent) ? 'mobile' : 'desktop'})`);
+  }
+
+  private log(msg: string): void {
+    const dt = ((Date.now() - this.debugStartMs) / 1000).toFixed(2);
+    const line = `[+${dt}s] ${msg}`;
+    this.debugLines.push(line);
+    if (this.debugLines.length > 40) this.debugLines.shift();
+    console.info('[NetDebug]', line);
+    this.debugLogHandler?.(this.debugLines);
+  }
+
   private emitStatus(status: NetworkStatus, message: string): void {
+    this.log(`STATUS ${status}: ${message}`);
     this.statusHandler?.(status, message);
   }
 
@@ -94,17 +122,20 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     this.dispose();
     const roomId = `${ROOM_PREFIX}${code.trim().toUpperCase()}`;
     this._role = 'host';
+    this.resetLog(`HOST ${roomId}`);
     this.emitStatus('hosting', `Creating room ${code.toUpperCase()}…`);
 
     const peer = new Peer(roomId, PEER_CONFIG);
     this.peer = peer;
     document.addEventListener('visibilitychange', this.onVisibility);
 
-    peer.on('open', () => {
+    peer.on('open', (id) => {
+      this.log(`peer.open id=${id}`);
       this.emitStatus('hosting', `Room ${code.toUpperCase()} LIVE — keep this tab open & share code.`);
     });
 
     peer.on('disconnected', () => {
+      this.log('peer.disconnected (signaling WS dropped)');
       this.emitStatus('hosting', 'Signaling dropped — reconnecting…');
       try {
         peer.reconnect();
@@ -113,7 +144,10 @@ export class PeerJsAdapter implements GameNetworkAdapter {
       }
     });
 
+    peer.on('close', () => this.log('peer.close'));
+
     peer.on('connection', (incoming) => {
+      this.log(`peer.connection from=${incoming.peer}`);
       if (this.conn && this.conn.open) {
         // Enforce 1v1: reject extra connections with explicit 'full' message.
         incoming.on('open', () => {
@@ -127,6 +161,7 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     });
 
     peer.on('error', (err) => {
+      this.log(`peer.error type=${err.type} msg=${err.message}`);
       if (err.type === 'unavailable-id') {
         this.emitStatus('full', `Room ${code.toUpperCase()} already exists. Try another code.`);
       } else {
@@ -145,6 +180,7 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     this.dispose();
     this._role = 'host';
     this.connectStartMs = Date.now();
+    this.resetLog(`QUICKMATCH claim=${QUICKMATCH_ID}`);
     this.emitStatus('searching', 'Looking for an opponent…');
 
     const peer = new Peer(QUICKMATCH_ID, PEER_CONFIG);
@@ -164,11 +200,13 @@ export class PeerJsAdapter implements GameNetworkAdapter {
       }
     }, 14000);
 
-    peer.on('open', () => {
+    peer.on('open', (id) => {
+      this.log(`qm host peer.open id=${id}`);
       this.emitStatus('searching', 'Waiting for another player to click Play Online…');
     });
 
     peer.on('connection', (incoming) => {
+      this.log(`qm host peer.connection from=${incoming.peer}`);
       if (this.conn && this.conn.open) {
         incoming.on('open', () => {
           incoming.send({ type: 'full' } satisfies NetMessage);
@@ -181,6 +219,7 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     });
 
     peer.on('error', (err) => {
+      this.log(`qm peer.error type=${err.type} msg=${err.message}`);
       if (err.type === 'unavailable-id') {
         // Another player is already waiting in the queue — immediately connect to them as guest!
         this.clearTimer();
@@ -202,12 +241,14 @@ export class PeerJsAdapter implements GameNetworkAdapter {
           }
         }, 18000);
 
-        guestPeer.on('open', () => {
+        guestPeer.on('open', (id) => {
+          this.log(`qm guest peer.open id=${id} -> dial ${QUICKMATCH_ID}`);
           const conn = guestPeer.connect(QUICKMATCH_ID, { reliable: true });
           this.conn = conn;
           this.wireConnection(conn);
         });
         guestPeer.on('error', (gErr) => {
+          this.log(`qm guest peer.error type=${gErr.type} msg=${gErr.message}`);
           this.clearTimer();
           if (gErr.type === 'peer-unavailable') {
             this.dispose();
@@ -228,6 +269,7 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     const clean = code.trim().toUpperCase();
     const targetId = `${ROOM_PREFIX}${clean}`;
     this._role = 'guest';
+    this.resetLog(`JOIN ${targetId}`);
     this.emitStatus('connecting', `Connecting to room ${clean}…`);
 
     const peer = new Peer(PEER_CONFIG);
@@ -248,8 +290,9 @@ export class PeerJsAdapter implements GameNetworkAdapter {
       }
     }, 18000);
 
-    peer.on('open', () => {
+    peer.on('open', (id) => {
       const secs = ((Date.now() - this.connectStartMs) / 1000).toFixed(1);
+      this.log(`guest peer.open id=${id} -> dial ${targetId}`);
       this.emitStatus('connecting', `Signaling ready (${secs}s) — dialing ${clean}…`);
       const conn = peer.connect(targetId, { reliable: true });
       this.conn = conn;
@@ -257,6 +300,7 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     });
 
     peer.on('error', (err) => {
+      this.log(`guest peer.error type=${err.type} msg=${err.message}`);
       this.clearTimer();
       if (err.type === 'peer-unavailable') {
         this.emitStatus('not-found', `Room ${clean} not found. Check the code.`);
@@ -267,20 +311,39 @@ export class PeerJsAdapter implements GameNetworkAdapter {
   }
 
   private wireConnection(conn: DataConnection): void {
+    this.log(`conn.wired peer=${conn.peer} reliable=${String(conn.reliable)}`);
     conn.on('open', () => {
+      this.log('conn.open (DataChannel READY)');
       this.clearTimer();
       this.emitStatus('connected', 'Connected! Match starting.');
     });
 
-    // Surface WebRTC ICE state changes so network/NAT issues are visible immediately.
-    const pc = (conn as unknown as { peerConnection?: RTCPeerConnection }).peerConnection;
-    if (pc) {
+    // Surface WebRTC ICE state changes & candidate types so network/NAT issues are visible immediately.
+    const attachPcListeners = () => {
+      const pc = (conn as unknown as { peerConnection?: RTCPeerConnection }).peerConnection;
+      if (!pc) return false;
+      this.log(`pc ready sig=${pc.signalingState} ice=${pc.iceConnectionState} gather=${pc.iceGatheringState}`);
+      pc.addEventListener('signalingstatechange', () => {
+        this.log(`pc.signalingState=${pc.signalingState}`);
+      });
+      pc.addEventListener('icecandidate', (ev) => {
+        if (ev.candidate) {
+          this.log(`ice.cand type=${ev.candidate.type ?? '?'} proto=${ev.candidate.protocol ?? '?'} addr=${ev.candidate.address ?? 'hidden'}`);
+        } else {
+          this.log('ice.cand END (gathering complete)');
+        }
+      });
       pc.addEventListener('icegatheringstatechange', () => {
+        this.log(`pc.iceGatheringState=${pc.iceGatheringState}`);
         if (pc.iceGatheringState === 'gathering') {
           this.emitStatus('connecting', 'Gathering network routes (ICE)…');
         }
       });
+      pc.addEventListener('connectionstatechange', () => {
+        this.log(`pc.connectionState=${pc.connectionState}`);
+      });
       pc.addEventListener('iceconnectionstatechange', () => {
+        this.log(`pc.iceConnectionState=${pc.iceConnectionState}`);
         if (pc.iceConnectionState === 'checking') {
           this.emitStatus('connecting', 'Negotiating direct connection…');
         } else if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
@@ -288,6 +351,13 @@ export class PeerJsAdapter implements GameNetworkAdapter {
             this.emitStatus('connecting', 'Direct link found — opening game channel…');
           }
         } else if (pc.iceConnectionState === 'failed') {
+          void pc.getStats().then((stats) => {
+            stats.forEach((s) => {
+              if (s.type === 'candidate-pair' && s.state === 'failed') {
+                this.log(`stats failed pair proto=${String((s as Record<string, unknown>).protocol ?? '?')}`);
+              }
+            });
+          }).catch(() => {});
           this.emitStatus(
             'error',
             'Blocked by carrier NAT / firewall (5G ↔ Wi-Fi). Connect both devices to the same Wi-Fi/hotspot, or add a TURN relay.',
@@ -296,6 +366,11 @@ export class PeerJsAdapter implements GameNetworkAdapter {
           this.emitStatus('connecting', 'Network hiccup — waiting to recover…');
         }
       });
+      return true;
+    };
+    if (!attachPcListeners()) {
+      window.setTimeout(attachPcListeners, 120);
+      window.setTimeout(attachPcListeners, 600);
     }
 
     conn.on('data', (raw) => {
@@ -325,11 +400,13 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     });
 
     conn.on('close', () => {
+      this.log('conn.close');
       this.clearTimer();
       this.emitStatus('disconnected', 'Opponent disconnected.');
     });
 
-    conn.on('error', () => {
+    conn.on('error', (err) => {
+      this.log(`conn.error ${String(err)}`);
       this.clearTimer();
       this.emitStatus('disconnected', 'Connection lost.');
     });

@@ -80,6 +80,7 @@ export class MenuOverlay {
   private roomCode = '';
   private roomStatus = '';
   private roomLoading = false;
+  private debugLines: readonly string[] = [];
   private readonly onKey = (e: KeyboardEvent): void => {
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -155,6 +156,39 @@ export class MenuOverlay {
   setQuality(level: QualityLevel): void {
     this.selectedQuality = level;
     if (this.screen === 'pause' || this.screen === 'settings') this.render();
+  }
+
+  setDebugLog(lines: readonly string[]): void {
+    this.debugLines = lines;
+    const pre = this.backdrop.querySelector<HTMLElement>('[data-net-debug]');
+    if (pre) {
+      pre.textContent = lines.slice(-14).join('\n');
+      pre.scrollTop = pre.scrollHeight;
+    }
+  }
+
+  private debugBoxHtml(): string {
+    const text = this.debugLines.slice(-14).join('\n') || 'No network events yet.';
+    return `
+      <details class="net-debug" open>
+        <summary style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;font-size:10px;font-weight:800;letter-spacing:.14em;color:#5ec8ff">
+          <span>NET DEBUG LOG</span>
+          <button type="button" data-copy-debug style="font-size:9px;padding:3px 8px;background:#13263d;color:#eef5ff;border:1px solid #5ec8ff;cursor:pointer">COPY LOG</button>
+        </summary>
+        <pre data-net-debug style="margin:6px 0 0;max-height:130px;overflow:auto;font:500 10px/1.35 ui-monospace,Consolas,monospace;color:#cfe7ff;background:rgba(3,7,14,.86);padding:6px 8px;white-space:pre-wrap;word-break:break-all;border:1px solid rgba(94,200,255,.22)">${text}</pre>
+      </details>
+    `;
+  }
+
+  private bindCopyDebug(): void {
+    this.backdrop.querySelector('[data-copy-debug]')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      void navigator.clipboard?.writeText(this.debugLines.join('\n')).catch(() => {});
+      const btn = e.currentTarget as HTMLButtonElement;
+      btn.textContent = 'COPIED!';
+      window.setTimeout(() => (btn.textContent = 'COPY LOG'), 1200);
+    });
   }
 
   setRoomStatus(text: string, loading?: boolean): void {
@@ -366,8 +400,10 @@ export class MenuOverlay {
             <div class="room-bar"><i class="room-bar__fill"></i></div>
           </div>
           <div class="room-status" data-room-status>${this.roomStatus || 'Waiting for opponent to join…'}</div>
+          ${this.debugBoxHtml()}
         </div>
       `;
+      this.bindCopyDebug();
       this.backdrop.querySelector('[data-room="copy"]')?.addEventListener('click', () => {
         this.callbacks.onMenuClick();
         void navigator.clipboard?.writeText(this.roomCode).catch(() => {});
@@ -403,8 +439,10 @@ export class MenuOverlay {
             <div class="room-bar"><i class="room-bar__fill"></i></div>
           </div>
           <div class="room-status" data-room-status>${this.roomStatus || 'Enter your friend’s 5-letter room code.'}</div>
+          ${this.debugBoxHtml()}
         </div>
       `;
+      this.bindCopyDebug();
       const inputEl = this.backdrop.querySelector<HTMLInputElement>('[data-room="input"]');
       const doJoin = () => {
         this.callbacks.onMenuClick();
@@ -450,8 +488,10 @@ export class MenuOverlay {
             <button type="button" class="lobby-action-btn lobby-action-btn--primary" data-qm="retry">RETRY</button>
             <button type="button" class="lobby-action-btn" data-qm="create">CREATE ROOM</button>
           </div>
+          ${this.debugBoxHtml()}
         </div>
       `;
+      this.bindCopyDebug();
       this.backdrop.querySelector('[data-qm="retry"]')?.addEventListener('click', () => {
         this.callbacks.onMenuClick();
         this.roomLoading = true;
@@ -564,8 +604,10 @@ export class MenuOverlay {
             <button type="button" class="lobby-action-btn lobby-action-btn--primary" data-d="menu">MAIN MENU</button>
             <button type="button" class="lobby-action-btn" data-d="room">NEW ROOM</button>
           </div>
+          ${this.debugBoxHtml()}
         </div>
       `;
+      this.bindCopyDebug();
       this.backdrop.querySelector('[data-d="menu"]')?.addEventListener('click', () => {
         this.callbacks.onMenuClick();
         this.roomCode = '';

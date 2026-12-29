@@ -284,6 +284,9 @@ export class ArenaApp {
         this.network.quickMatch();
       },
     });
+    this.network.onDebugLog((lines) => {
+      this.menu.setDebugLog(lines);
+    });
     this.network.onStatus((status, message) => {
       const loading = status === 'hosting' || status === 'connecting' || status === 'searching';
       this.menu.setRoomStatus(message, loading);
