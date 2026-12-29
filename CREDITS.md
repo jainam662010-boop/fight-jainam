@@ -9,10 +9,14 @@
 | **Earthshatter charge (rising)** | `earthshatter_charge.mp3` | Sonniss GameAudioGDC (Ice/Magic riser) or Freesound ("ice charge riser") | Royalty-free / CC0 |
 | **Earthshatter impact (crack + thud + debris)** | `earthshatter_1.mp3`, `earthshatter_2.mp3`, `earthshatter_3.mp3` | Kenney *Impact Sounds* (CC0) layered with Freesound ("ice crack shatter") | CC0 |
 | **Sword hit (3 variations)** | `sword_hit_1.mp3`, `sword_hit_2.mp3`, `sword_hit_3.mp3` | Kenney *RPG Audio* / *Impact Sounds* | CC0 |
+| **Sword swing (3 variations)** | `swing_1.mp3`, `swing_2.mp3`, `swing_3.mp3` | Kenney *RPG Audio* / Freesound ("sword whoosh") | CC0 |
+| **Bolt hit (3 variations)** | `bolt_hit_1.mp3`, `bolt_hit_2.mp3`, `bolt_hit_3.mp3` | Sonniss GameAudioGDC / Freesound ("magic impact") | Royalty-free / CC0 |
 | **Footsteps on ice (3 variations)** | `step_ice_1.mp3`, `step_ice_2.mp3`, `step_ice_3.mp3` | Freesound ("footstep snow ice crunch" — filter by CC0) | CC0 |
 | **Footsteps on stone (3 variations)** | `step_stone_1.mp3`, `step_stone_2.mp3`, `step_stone_3.mp3` | Kenney *Impact Sounds* / Freesound (filter by CC0) | CC0 |
-| **Parry / deflect** | `parry.mp3` | Freesound ("sword clang metal ring" — filter by CC0) | CC0 |
-| **Crimson bolt / pulse** | `bolt_cast.mp3`, `bolt_hit.mp3`, `pulse.mp3` | Sonniss GameAudioGDC (Sci-Fi / Magic Whoosh) | Royalty-free |
+| **Block (dull thud)** | `block.mp3` | Kenney *Impact Sounds* (shield/wood-metal thud) | CC0 |
+| **Parry / deflect (bright clang)** | `parry.mp3` | Freesound ("sword clang metal ring" — filter by CC0) | CC0 |
+| **War Roar / Aegis Burst** | `roar.mp3`, `aegis.mp3` | Sonniss GameAudioGDC / Freesound (filter by CC0) | Royalty-free / CC0 |
+| **Crimson bolt / pulse** | `bolt_cast.mp3`, `pulse.mp3` | Sonniss GameAudioGDC (Sci-Fi / Magic Whoosh) | Royalty-free |
 | **UI click** | `click.mp3` | Kenney *UI Audio* | CC0 |
 
 ### Where to download
@@ -20,7 +24,7 @@
 - **Sonniss GameAudioGDC (Royalty-free, commercial OK)**: https://sonniss.com/gameaudiogdc
 - **Freesound (Filter by License → Creative Commons 0)**: https://freesound.org
 
-When you drop any of the files above into `public/assets/audio/`, `SoundManager` automatically decodes and plays them with zero code changes, picking a random variation without repeating the previous one.
+When you drop any of the files above into `public/assets/audio/`, run `localStorage.setItem('frostspire.useAudioFiles', '1')` once in DevTools and reload — `SoundManager` automatically decodes and plays them (picking a random variation without repeating the previous one, with slight pitch variance and ambience ducking).
 
 ## Frostspire Pass — Recommended CC0 PBR Textures (Poly Haven / ambientCG)
 
