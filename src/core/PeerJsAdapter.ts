@@ -28,20 +28,65 @@ type NetMessage =
 const ROOM_PREFIX = 'frostspire-arena-';
 const QUICKMATCH_ID = 'frostspire-quickmatch-slot-1';
 
-const PEER_CONFIG = {
-  config: {
-    iceServers: [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' },
-      { urls: 'stun:stun2.l.google.com:19302' },
-      { urls: 'stun:stun3.l.google.com:19302' },
-      { urls: 'stun:stun4.l.google.com:19302' },
-      { urls: 'stun:stun.cloudflare.com:3478' },
-    ],
-    iceCandidatePoolSize: 8,
-    iceTransportPolicy: 'all' as RTCIceTransportPolicy,
-  },
-};
+const TURN_STORAGE_KEY = 'frostspire.turn.v1';
+
+interface SavedTurnConfig {
+  readonly urls: string | string[];
+  readonly username: string;
+  readonly credential: string;
+}
+
+function buildIceServers(): RTCIceServer[] {
+  const servers: RTCIceServer[] = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun3.l.google.com:19302' },
+    { urls: 'stun:stun4.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+  ];
+
+  // Optional authenticated TURN relay via env vars (recommended for Airtel/Jio CGNAT & 4G/5G):
+  const envUrl = import.meta.env.VITE_TURN_URL as string | undefined;
+  const envUser = import.meta.env.VITE_TURN_USERNAME as string | undefined;
+  const envCred = import.meta.env.VITE_TURN_CREDENTIAL as string | undefined;
+  if (envUrl && envUser && envCred) {
+    servers.push({
+      urls: envUrl.split(',').map((u) => u.trim()).filter(Boolean),
+      username: envUser,
+      credential: envCred,
+    });
+    return servers;
+  }
+
+  // Optional per-device override in localStorage (`frostspire.turn.v1`) for quick testing without rebuilding.
+  try {
+    const raw = window.localStorage?.getItem(TURN_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SavedTurnConfig>;
+      if (parsed.urls && parsed.username && parsed.credential) {
+        servers.push({
+          urls: parsed.urls,
+          username: parsed.username,
+          credential: parsed.credential,
+        });
+      }
+    }
+  } catch {
+    // ignore malformed localStorage override
+  }
+  return servers;
+}
+
+function makePeerConfig() {
+  return {
+    config: {
+      iceServers: buildIceServers(),
+      iceCandidatePoolSize: 8,
+      iceTransportPolicy: 'all' as RTCIceTransportPolicy,
+    },
+  };
+}
 
 /**
  * WebRTC PeerJS implementation of GameNetworkAdapter.
@@ -125,7 +170,7 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     this.resetLog(`HOST ${roomId}`);
     this.emitStatus('hosting', `Creating room ${code.toUpperCase()}…`);
 
-    const peer = new Peer(roomId, PEER_CONFIG);
+    const peer = new Peer(roomId, makePeerConfig());
     this.peer = peer;
     document.addEventListener('visibilitychange', this.onVisibility);
 
@@ -183,7 +228,7 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     this.resetLog(`QUICKMATCH claim=${QUICKMATCH_ID}`);
     this.emitStatus('searching', 'Looking for an opponent…');
 
-    const peer = new Peer(QUICKMATCH_ID, PEER_CONFIG);
+    const peer = new Peer(QUICKMATCH_ID, makePeerConfig());
     this.peer = peer;
     document.addEventListener('visibilitychange', this.onVisibility);
 
@@ -232,7 +277,7 @@ export class PeerJsAdapter implements GameNetworkAdapter {
         this._role = 'guest';
         this.emitStatus('connecting', 'Opponent found! Connecting…');
 
-        const guestPeer = new Peer(PEER_CONFIG);
+        const guestPeer = new Peer(makePeerConfig());
         this.peer = guestPeer;
         this.connectTimer = window.setTimeout(() => {
           if (!this.conn?.open) {
@@ -272,7 +317,7 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     this.resetLog(`JOIN ${targetId}`);
     this.emitStatus('connecting', `Connecting to room ${clean}…`);
 
-    const peer = new Peer(PEER_CONFIG);
+    const peer = new Peer(makePeerConfig());
     this.peer = peer;
     document.addEventListener('visibilitychange', this.onVisibility);
 
