@@ -23,12 +23,16 @@ export interface FighterSimSnapshot {
   readonly pulseCd: number;
   readonly statusText: string;
   readonly activeState: string;
+  readonly moveSeq: number;
+  readonly lastMove: 'light' | 'heavy' | 'block' | 'dodge' | 'slide' | 'power' | 'spin' | 'cast_bolt' | 'pulse' | null;
 }
 
 export interface MatchSimSnapshot {
   readonly tick: number;
   readonly elapsed: number;
   readonly mapId: MapId;
+  readonly p1Archetype: 'paladin' | 'silva';
+  readonly koWinner: 'p1' | 'p2' | null;
   readonly p1: FighterSimSnapshot;
   readonly p2: FighterSimSnapshot;
 }

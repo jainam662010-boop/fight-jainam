@@ -352,6 +352,20 @@ export class ArenaApp {
       this.bursts.spawn(loserPos.clone().set(loserPos.x, loserPos.y + 1.0, loserPos.z), 0xffcc66, 64, 6.2, 0.13, 0.9);
       this.showKoBanner(winner);
     };
+    this.stageChars.onRemoteArchetypeChange = (archetype) => {
+      const path =
+        archetype === 'silva'
+          ? 'assets/models/characters/p3_fate_knight_packed.glb'
+          : 'assets/models/characters/p1_paladin_packed.glb';
+      void this.stageChars.p1.swapModel(path);
+    };
+    this.stageChars.onRemoteKO = (winner) => {
+      this.sound.unlock();
+      this.sound.play('ko', 0.95);
+      this.koWinner = winner;
+      this.koElapsed = 0;
+      this.showKoBanner(winner);
+    };
     this.combatHud = new CombatHud(elements.hudRoot, () => this.resetMatch());
     this.dev = new DevDashboard(elements.hudRoot, {
       onChange: (settings) => this.applyDevSettings(settings),

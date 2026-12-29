@@ -31,6 +31,26 @@ export class CharacterStage {
   private activeId: CharacterId = 'p1';
   private lastP1Snap: LocomotionSnapshot | null = null;
   private lastP2Snap: LocomotionSnapshot | null = null;
+  private p1MoveSeq = 0;
+  private p2MoveSeq = 0;
+  private p1LastMove: FighterSimSnapshot['lastMove'] = null;
+  private p2LastMove: FighterSimSnapshot['lastMove'] = null;
+  private remoteP1MoveSeq = 0;
+  private remoteP2MoveSeq = 0;
+  private remoteP1Archetype: 'paladin' | 'silva' = 'paladin';
+  private remoteKoWinner: 'p1' | 'p2' | null = null;
+  onRemoteArchetypeChange: ((archetype: 'paladin' | 'silva') => void) | null = null;
+  onRemoteKO: ((winner: 'p1' | 'p2') => void) | null = null;
+
+  private recordMove(id: 'p1' | 'p2', move: NonNullable<FighterSimSnapshot['lastMove']>): void {
+    if (id === 'p1') {
+      this.p1MoveSeq += 1;
+      this.p1LastMove = move;
+    } else {
+      this.p2MoveSeq += 1;
+      this.p2LastMove = move;
+    }
+  }
 
   constructor(initialArena: ArenaDefinition) {
     this.arena = initialArena;
@@ -57,6 +77,13 @@ export class CharacterStage {
     const [s1, s2] = this.arena.spawnPoints;
     this.p1.reset(s1.position.x, this.arena.ice.topY, s1.position.z, s1.facing.x, s1.facing.z);
     this.p2.reset(s2.position.x, this.arena.ice.topY, s2.position.z, s2.facing.x, s2.facing.z);
+    this.p1MoveSeq = 0;
+    this.p2MoveSeq = 0;
+    this.p1LastMove = null;
+    this.p2LastMove = null;
+    this.remoteP1MoveSeq = 0;
+    this.remoteP2MoveSeq = 0;
+    this.remoteKoWinner = null;
   }
 
   setActiveCharacter(id: CharacterId): void {
@@ -111,47 +138,70 @@ export class CharacterStage {
     // Player 1 discrete actions (attacks always face the opponent; dodge cancels recovery)
     if (p1Cmd.light) {
       this.p1.facePoint(this.p2.locomotion.x, this.p2.locomotion.z);
-      if (!this.combat.triggerEarthshatter(this.p1, this.arena.ice.topY)) {
-        this.combat.triggerQuickSlash(this.p1, this.p2, this.arena.ice.topY);
+      if (this.combat.triggerEarthshatter(this.p1, this.arena.ice.topY)) {
+        this.recordMove('p1', this.combat.p1Archetype === 'silva' ? 'cast_bolt' : 'heavy');
+      } else if (this.combat.triggerQuickSlash(this.p1, this.p2, this.arena.ice.topY)) {
+        this.recordMove('p1', 'light');
       }
     }
     if (p1Cmd.guard && !this.combat.p1.guarding) {
       this.p1.facePoint(this.p2.locomotion.x, this.p2.locomotion.z);
       this.combat.setGuard(true);
       this.p1.triggerMove('block');
+      this.recordMove('p1', 'block');
     } else if (!p1Cmd.guard && this.combat.p1.guarding) {
       this.combat.setGuard(false);
     }
     if (p1Cmd.spin) {
       this.p1.facePoint(this.p2.locomotion.x, this.p2.locomotion.z);
       this.p1.triggerMove('spin');
+      this.recordMove('p1', 'spin');
     }
     if (p1Cmd.power) {
       this.p1.facePoint(this.p2.locomotion.x, this.p2.locomotion.z);
       this.p1.triggerMove('power');
+      this.recordMove('p1', 'power');
     }
-    if (p1Cmd.roll && this.combat.notifyDodge('p1')) this.p1.triggerMove('dodge');
-    if (p1Cmd.slide && this.combat.notifyDodge('p1')) this.p1.triggerMove('slide');
+    if (p1Cmd.roll && this.combat.notifyDodge('p1')) {
+      this.p1.triggerMove('dodge');
+      this.recordMove('p1', 'dodge');
+    }
+    if (p1Cmd.slide && this.combat.notifyDodge('p1')) {
+      this.p1.triggerMove('slide');
+      this.recordMove('p1', 'slide');
+    }
 
     // Player 2 discrete actions (attacks always face the opponent; dodge cancels recovery)
     if (p2Cmd.light) {
       this.p2.facePoint(this.p1.locomotion.x, this.p1.locomotion.z);
-      this.combat.triggerCrimsonBolt(this.p2, this.p1);
+      if (this.combat.triggerCrimsonBolt(this.p2, this.p1)) {
+        this.recordMove('p2', 'cast_bolt');
+      }
     }
     if (p2Cmd.heavy) {
       this.p2.facePoint(this.p1.locomotion.x, this.p1.locomotion.z);
-      this.combat.triggerPulse(this.p2, this.arena.ice.topY);
+      if (this.combat.triggerPulse(this.p2, this.arena.ice.topY)) {
+        this.recordMove('p2', 'pulse');
+      }
     }
     if (p2Cmd.spin) {
       this.p2.facePoint(this.p1.locomotion.x, this.p1.locomotion.z);
       this.p2.triggerMove('spin');
+      this.recordMove('p2', 'spin');
     }
     if (p2Cmd.power) {
       this.p2.facePoint(this.p1.locomotion.x, this.p1.locomotion.z);
       this.p2.triggerMove('power');
+      this.recordMove('p2', 'power');
     }
-    if (p2Cmd.roll && this.combat.notifyDodge('p2')) this.p2.triggerMove('dodge');
-    if (p2Cmd.slide && this.combat.notifyDodge('p2')) this.p2.triggerMove('slide');
+    if (p2Cmd.roll && this.combat.notifyDodge('p2')) {
+      this.p2.triggerMove('dodge');
+      this.recordMove('p2', 'dodge');
+    }
+    if (p2Cmd.slide && this.combat.notifyDodge('p2')) {
+      this.p2.triggerMove('slide');
+      this.recordMove('p2', 'slide');
+    }
 
     const clamp = (x: number, z: number) => {
       if (isInsideArena(x, z, this.arena.bounds)) return { x, z };
@@ -207,12 +257,16 @@ export class CharacterStage {
       pulseCd: c.pulseCd,
       statusText: c.statusText,
       activeState: loc?.state ?? 'idle',
+      moveSeq: id === 'p1' ? this.p1MoveSeq : this.p2MoveSeq,
+      lastMove: id === 'p1' ? this.p1LastMove : this.p2LastMove,
     });
 
     return {
       tick,
       elapsed,
       mapId,
+      p1Archetype: this.combat.p1Archetype,
+      koWinner: this.combat.koWinner,
       p1: buildFighter('p1', this.p1, this.combat.p1, this.lastP1Snap),
       p2: buildFighter('p2', this.p2, this.combat.p2, this.lastP2Snap),
     };
@@ -220,6 +274,11 @@ export class CharacterStage {
 
   /** Smoothly apply an authoritative host snapshot on the guest client. */
   applyRemoteSnapshot(snapshot: MatchSimSnapshot, dt: number): void {
+    if (snapshot.p1Archetype && snapshot.p1Archetype !== this.remoteP1Archetype) {
+      this.remoteP1Archetype = snapshot.p1Archetype;
+      this.combat.p1Archetype = snapshot.p1Archetype;
+      this.onRemoteArchetypeChange?.(snapshot.p1Archetype);
+    }
     const k = 1 - Math.exp(-16 * Math.min(dt, 0.1));
     const apply = (rig: CharacterRig, c: FighterStats, f: FighterSimSnapshot): void => {
       rig.locomotion.x += (f.x - rig.locomotion.x) * k;
@@ -229,6 +288,12 @@ export class CharacterStage {
       rig.locomotion.facingAngle = f.facingAngle;
       rig.root.position.set(rig.locomotion.x, this.arena.ice.topY, rig.locomotion.z);
       rig.root.rotation.y = f.facingAngle;
+      const lastSeq = f.id === 'p1' ? this.remoteP1MoveSeq : this.remoteP2MoveSeq;
+      if (f.moveSeq !== undefined && f.moveSeq > lastSeq && f.lastMove) {
+        if (f.id === 'p1') this.remoteP1MoveSeq = f.moveSeq;
+        else this.remoteP2MoveSeq = f.moveSeq;
+        rig.triggerMove(f.lastMove);
+      }
       const { walkSpeed, runSpeed } = rig.locomotion.profile;
       rig.player.updateLocomotionBlend(f.speed, walkSpeed, runSpeed, dt);
       rig.player.update(dt);
@@ -244,6 +309,18 @@ export class CharacterStage {
     };
     apply(this.p1, this.combat.p1, snapshot.p1);
     apply(this.p2, this.combat.p2, snapshot.p2);
+    if (snapshot.koWinner && snapshot.koWinner !== this.remoteKoWinner) {
+      this.remoteKoWinner = snapshot.koWinner;
+      this.combat.koWinner = snapshot.koWinner;
+      const winnerRig = snapshot.koWinner === 'p1' ? this.p1 : this.p2;
+      const loserRig = snapshot.koWinner === 'p1' ? this.p2 : this.p1;
+      loserRig.playDeath();
+      winnerRig.playVictory();
+      this.onRemoteKO?.(snapshot.koWinner);
+    } else if (!snapshot.koWinner && this.remoteKoWinner) {
+      this.remoteKoWinner = null;
+      this.combat.koWinner = null;
+    }
   }
 
   dispose(): void {
