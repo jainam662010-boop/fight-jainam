@@ -1,3 +1,5 @@
+import type { MapId } from '../arena/maps';
+
 export const QUICKMATCH_SLOTS = [
   'frostspire-quickmatch-slot-1',
   'frostspire-quickmatch-slot-2',
@@ -16,4 +18,9 @@ export function nextQuickMatchSlot(currentIndex: number, totalSlots: number = QU
 
 export function getQuickMatchSlotId(index: number): string {
   return QUICKMATCH_SLOTS[index] ?? QUICKMATCH_SLOTS[0];
+}
+
+/** Validates an incoming lobby map selection packet before applying it on the guest. */
+export function parseSyncedMapId(value: unknown): MapId | null {
+  return value === 'frostspire' || value === 'war-arena' ? value : null;
 }

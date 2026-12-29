@@ -295,6 +295,7 @@ export class ArenaApp {
       this.menu.setRoomStatus(message, loading);
       if (status === 'connected') {
         this.setLocalPlayerSide(this.network.role === 'guest' ? 'p2' : 'p1');
+        if (this.network.role === 'host') this.network.sendMap(this.activeMap);
         this.onSkipIntro();
         this.menu.show('hidden');
         this.openCharacterSelect(true);
@@ -343,6 +344,11 @@ export class ArenaApp {
     this.network.onRemoteSnapshot((snapshot) => {
       this.latestRemoteSnapshot = snapshot;
       this.stageChars.receiveRemoteSnapshot(snapshot);
+    });
+    this.network.onRemoteMap((mapId) => {
+      if (this.network.role === 'guest') {
+        this.setMap(mapId);
+      }
     });
     this.network.onRemoteReady(() => {
       this.remoteModelsReady = true;
@@ -1016,6 +1022,9 @@ export class ArenaApp {
     // so the next frame doesn't overwrite the new camera lookAt with the previous map's quaternion!
     this.cameraFeel.restore(this.camera.camera);
     this.applyCameraPose();
+    if (this.network.role === 'host') {
+      this.network.sendMap(mapId);
+    }
   }
 
   dispose(): void {

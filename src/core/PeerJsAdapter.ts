@@ -6,7 +6,8 @@ import {
   isForceRelayEnabled,
   readSavedTurnConfig,
 } from './iceConfig';
-import { getQuickMatchSlotId, nextQuickMatchSlot } from './onlineReliability';
+import type { MapId } from '../arena/maps';
+import { getQuickMatchSlotId, nextQuickMatchSlot, parseSyncedMapId } from './onlineReliability';
 import { sanitizeCommand, type PlayerInputCommand } from './InputCommand';
 import type { MatchSimSnapshot } from './SimulationState';
 
@@ -26,6 +27,7 @@ type NetMessage =
   | { readonly type: 'input'; readonly cmd: PlayerInputCommand }
   | { readonly type: 'snapshot'; readonly snapshot: MatchSimSnapshot }
   | { readonly type: 'pick'; readonly id: string; readonly locked: boolean; readonly name?: string }
+  | { readonly type: 'map'; readonly mapId: MapId }
   | { readonly type: 'ready' }
   | { readonly type: 'rematch' }
   | { readonly type: 'leave' }
@@ -60,6 +62,7 @@ export class PeerJsAdapter implements GameNetworkAdapter {
   private remoteInputHandler: ((cmd: PlayerInputCommand) => void) | null = null;
   private remoteSnapshotHandler: ((snapshot: MatchSimSnapshot) => void) | null = null;
   private remotePickHandler: ((id: string, locked: boolean, name?: string) => void) | null = null;
+  private remoteMapHandler: ((mapId: MapId) => void) | null = null;
   private remoteReadyHandler: (() => void) | null = null;
   private remoteRematchHandler: (() => void) | null = null;
   private remoteLeaveHandler: (() => void) | null = null;
@@ -438,6 +441,9 @@ export class PeerJsAdapter implements GameNetworkAdapter {
         this.remoteSnapshotHandler?.(msg.snapshot);
       } else if (msg.type === 'pick') {
         this.remotePickHandler?.(msg.id, msg.locked, msg.name);
+      } else if (msg.type === 'map') {
+        const validMap = parseSyncedMapId(msg.mapId);
+        if (validMap) this.remoteMapHandler?.(validMap);
       } else if (msg.type === 'ready') {
         this.remoteReadyHandler?.();
       } else if (msg.type === 'rematch') {
@@ -498,6 +504,12 @@ export class PeerJsAdapter implements GameNetworkAdapter {
     this.send({ type: 'pick', id, locked, name });
   }
 
+  sendMap(mapId: MapId): void {
+    if (this._role === 'host') {
+      this.send({ type: 'map', mapId });
+    }
+  }
+
   sendReady(): void {
     this.send({ type: 'ready' });
   }
@@ -520,6 +532,10 @@ export class PeerJsAdapter implements GameNetworkAdapter {
 
   onRemotePick(handler: (id: string, locked: boolean, name?: string) => void): void {
     this.remotePickHandler = handler;
+  }
+
+  onRemoteMap(handler: (mapId: MapId) => void): void {
+    this.remoteMapHandler = handler;
   }
 
   onRemoteReady(handler: () => void): void {

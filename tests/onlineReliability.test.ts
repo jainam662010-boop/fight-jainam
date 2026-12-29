@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { getQuickMatchSlotId, nextQuickMatchSlot, QUICKMATCH_SLOTS } from '../src/core/onlineReliability';
+import {
+  getQuickMatchSlotId,
+  nextQuickMatchSlot,
+  parseSyncedMapId,
+  QUICKMATCH_SLOTS,
+} from '../src/core/onlineReliability';
 
 describe('onlineReliability - O3 quickMatch slot rotation', () => {
   it('rotates through all quick-match slots when earlier slots are busy', () => {
@@ -13,5 +18,14 @@ describe('onlineReliability - O3 quickMatch slot rotation', () => {
 
   it('returns null when out of slots', () => {
     expect(nextQuickMatchSlot(QUICKMATCH_SLOTS.length)).toBeNull();
+  });
+});
+
+describe('onlineReliability - O4 lobby mapId sync', () => {
+  it('accepts valid arena ids and rejects unknown values', () => {
+    expect(parseSyncedMapId('frostspire')).toBe('frostspire');
+    expect(parseSyncedMapId('war-arena')).toBe('war-arena');
+    expect(parseSyncedMapId('unknown')).toBeNull();
+    expect(parseSyncedMapId(null)).toBeNull();
   });
 });
