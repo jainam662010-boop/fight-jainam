@@ -729,23 +729,42 @@ export class CharacterRig {
   }
 
   playHitReaction(): void {
+    // Always interrupt the active attack/power state so every hit visibly staggers the defender!
+    this.bufferedMove = null;
+    this.bufferTimer = 0;
+    this.powerTimer = 0;
+    this.actionTimer = 0;
+    this.actionState = 'light';
     if (this.player.playClipOnce('hit', 0.06)) {
-      this.actionState = 'light';
-      this.actionTimer = 0;
       this.actionDuration = Math.min(0.45, this.player.getClipDuration('hit') || 0.4);
+    } else {
+      // Missing 'hit' clip (Brute / Silva): do NOT fake an animation clip — still apply brief hit stagger.
+      this.actionDuration = 0.28;
+    }
+  }
+
+  playBlockReaction(): void {
+    if (this.player.playClipOnce('parry', 0.05)) {
+      this.actionState = 'block';
+      this.actionTimer = 0;
+      this.actionDuration = 0.22;
     }
   }
 
   playDeath(): void {
-    if (this.player.playClipOnce('death', 0.12)) {
-      this.actionState = 'heavy';
-      this.actionTimer = 0;
-      this.actionDuration = 99;
-    }
+    this.bufferedMove = null;
+    this.bufferTimer = 0;
+    this.powerTimer = 0;
+    this.actionState = 'heavy';
+    this.actionTimer = 0;
+    this.actionDuration = 99;
+    this.player.playClipOnce('death', 0.12);
   }
 
   playVictory(): void {
-    this.player.playClipOnce('roar', 0.16);
+    if (!this.player.playClipOnce('victory', 0.16)) {
+      this.player.playClipOnce('roar', 0.16);
+    }
   }
 
   /** Allow roll/slide to cancel an attack once past its hit moment (recovery phase). */
