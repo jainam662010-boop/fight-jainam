@@ -209,7 +209,14 @@ export class CharacterStage {
       this.p1.triggerMove('power');
       this.recordMove('p1', 'power');
       const colB = this.combat.p1Archetype === 'silva' ? '#ffd06b' : '#5ec8ff';
-      this.combat.vfx.spawnRing(this.p1.root.position.x, this.arena.ice.topY + 0.08, this.p1.root.position.z, '#ffffff', colB, 0.5, 3.2, 0.58, 0.92);
+      const yTop = this.arena.ice.topY;
+      this.combat.vfx.spawnRing(this.p1.root.position.x, yTop + 0.08, this.p1.root.position.z, '#ffffff', colB, 0.5, 3.8, 0.68, 0.94);
+      if (this.combat.p1Archetype === 'silva') {
+        this.combat.vfx.spawnMandala(this.p1.root.position.x, yTop + 1.25, this.p1.root.position.z, this.p1.locomotion.facingAngle, '#fff4cc', '#ffd06b', 1.85, 0.95);
+        this.combat.vfx.spawnShards(this.p1.root.position.x, yTop + 0.9, this.p1.root.position.z, '#fff4cc', '#ffd06b', 12, 0.95, yTop);
+      } else {
+        this.combat.vfx.spawnShards(this.p1.root.position.x, yTop + 0.9, this.p1.root.position.z, '#dff8ff', '#5ec8ff', 10, 0.9, yTop);
+      }
     }
     if (p1Cmd.roll && this.combat.notifyDodge('p1')) {
       this.p1.triggerMove('dodge');

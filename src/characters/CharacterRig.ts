@@ -237,6 +237,7 @@ export class CharacterRig {
 
   private glbGroup: Group | null = null;
   private modelLoadGen = 0;
+  private pendingSwapPath: string | null = null;
   private originalGlbGroup: Group | null = null;
   private showingOriginal = false;
   private useRawGlb = true;
@@ -414,12 +415,21 @@ export class CharacterRig {
   }
 
   async swapModel(modelPath: string, baseUrl: string = import.meta.env.BASE_URL): Promise<CharacterAudit> {
+    // Prevent redundant double-swaps (e.g. onPreview + onLock both picking Silva Stone!)
+    // which previously disposed this.player and discarded the in-flight model.
+    if (this.spec.modelPath === modelPath && (this.glbGroup || this.pendingSwapPath === modelPath)) {
+      return this.auditState;
+    }
     const gen = ++this.modelLoadGen;
+    this.pendingSwapPath = modelPath;
     this.actionState = null;
     this.actionTimer = 0;
     this.actionDuration = 0;
     this.bufferedMove = null;
     this.bufferTimer = 0;
+    this.powerTimer = 0;
+    this.drawTargetState = null;
+    this.forcedState = null;
     if (this.skeletonHelper) {
       this.skeletonHelper.parent?.remove(this.skeletonHelper);
       this.skeletonHelper.dispose();
@@ -435,11 +445,13 @@ export class CharacterRig {
     (this.spec as { modelPath: string }).modelPath = modelPath;
     try {
       const audit = await this.loadModel(baseUrl);
+      if (gen === this.modelLoadGen) this.pendingSwapPath = null;
       if (gen !== this.modelLoadGen) {
         return this.auditState;
       }
       return audit;
     } catch (e) {
+      if (gen === this.modelLoadGen) this.pendingSwapPath = null;
       (this.spec as { modelPath: string }).modelPath = prevPath;
       throw e;
     }
@@ -663,6 +675,13 @@ export class CharacterRig {
     this.locomotion.reset(x, z, facingX, facingZ);
     this.root.position.set(x, y, z);
     this.root.rotation.y = this.locomotion.facingAngle;
+    this.actionState = null;
+    this.actionTimer = 0;
+    this.actionDuration = 0;
+    this.bufferedMove = null;
+    this.bufferTimer = 0;
+    this.powerTimer = 0;
+    this.drawTargetState = null;
     this.forcedState = null;
   }
 

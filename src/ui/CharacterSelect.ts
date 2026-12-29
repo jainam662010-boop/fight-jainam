@@ -29,6 +29,7 @@ export const FIGHTERS: Fighter[] = [
     abilities: [
       { name: 'Ankh Mandala', key: 'F / LMB', text: 'Summons a spinning mandala and launches a steel bolt.' },
       { name: 'Arcane Guard', key: 'G / RMB', text: 'Deflect incoming projectiles with a timed guard.' },
+      { name: 'Aegis Burst', key: 'Q', text: 'Golden mandala shockwave & victory battle stance.' },
     ],
   },
   {
@@ -40,6 +41,7 @@ export const FIGHTERS: Fighter[] = [
     abilities: [
       { name: 'Crimson Bolt', key: 'F / J / LMB', text: 'Fires a fast crimson projectile toward the rival.' },
       { name: 'Telekinetic Pulse', key: 'G / K / SP', text: 'Radial burst that blasts opponents backward.' },
+      { name: 'War Roar', key: 'E', text: 'Unleashes a crimson shockwave roar.' },
     ],
   },
 ];

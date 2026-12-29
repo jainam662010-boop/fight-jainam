@@ -1103,6 +1103,10 @@ export class ArenaApp {
       this.input.setCameraYaw(this.smartCamera.baseYaw);
     }
 
+    // Guarantee keyboard/input listeners are active whenever gameplay resumes.
+    if (!this.paused && !this.menu.isOpen && !this.charSelect) {
+      this.input.attach();
+    }
     // Drive authoritative simulation at a fixed 60 Hz strictly via PlayerInputCommands.
     if (!this.paused) {
       if (this.network.role === 'guest') {
