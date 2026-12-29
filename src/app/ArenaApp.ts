@@ -162,6 +162,16 @@ export class ArenaApp {
       this.smartCamera.toggleMode();
       return;
     }
+    // Test key for Earthshatter VFX/sound replay on dummy (V = normal, Shift+V = slow motion!)
+    if (event.code === 'KeyV' && !this.menu.isOpen && !this.charSelect && this.network.role === 'local') {
+      this.stageChars.combat.p1.earthshatterCd = 0;
+      this.stageChars.combat.p1.guarding = false;
+      this.stageChars.p1.facePoint(this.stageChars.p2.locomotion.x, this.stageChars.p2.locomotion.z);
+      if (event.shiftKey) this.impactSlowTimer = 2.6;
+      const groundY = ARENA_MAPS[this.activeMap].ice.topY;
+      this.stageChars.combat.triggerEarthshatter(this.stageChars.p1, groundY);
+      return;
+    }
     if (!this.introActive) return;
     if (event.code === 'Escape' || event.code === 'Space' || event.code === 'Enter') {
       this.onSkipIntro();
@@ -336,27 +346,18 @@ export class ArenaApp {
     this.stageChars.combat.onWindup = (ev) => {
       this.sound.unlock();
       if (ev.kind === 'earthshatter') {
-        this.sound.play('earthshatter_charge', 0.9);
-        const handAt = this.stageChars.p1.root.position.clone().set(ev.x, ev.y, ev.z);
-        this.bursts.spawn(handAt, 0x9cf2ff, 22, 1.8, 0.11, 0.65, -0.6);
+        this.sound.play('earthshatter_charge', 0.92);
       }
     };
     this.stageChars.combat.onImpact = (ev) => {
       this.sound.unlock();
       if (ev.kind === 'earthshatter') {
+        // Exact same contact frame: sound + 0.10s hit-stop + camera jolt + VFX already fired!
         this.sound.play('earthshatter', 0.98);
-        this.hitStop.hit(0.1); // crisp 0.10 s impact freeze
-        this.impactSlowTimer = 0.2;
+        this.hitStop.hit(0.1);
+        this.impactSlowTimer = Math.max(this.impactSlowTimer, 0.2);
         this.cameraFeel.shake(0.95);
         this.cameraFeel.punch(6.2);
-        const at = this.stageChars.p1.root.position.clone().set(ev.x, ev.y, ev.z);
-        // Bright impact flash burst
-        this.bursts.spawn(at, 0xffffff, 36, 7.6, 0.28, 0.22, 0.5);
-        // Flying ice shards & dark stone debris
-        this.bursts.spawn(at, 0x8beeff, 58, 7.2, 0.18, 0.85, 11.5);
-        this.bursts.spawn(at, 0x5c6d80, 34, 5.4, 0.2, 0.78, 12.5);
-        // Lingering dust & frost mist that drifts and fades out
-        this.bursts.spawn(at, 0xdff6ff, 44, 3.8, 0.34, 1.65, 1.2);
       } else if (ev.kind === 'parry') {
         this.sound.play('parry', 0.9);
         this.hitStop.hit(0.13);

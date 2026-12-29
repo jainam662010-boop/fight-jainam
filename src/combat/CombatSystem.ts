@@ -1,13 +1,9 @@
 import {
   AdditiveBlending,
-  CircleGeometry,
-  ConeGeometry,
   DoubleSide,
   Group,
   Mesh,
   MeshBasicMaterial,
-  OctahedronGeometry,
-  PlaneGeometry,
   PointLight,
   RingGeometry,
   SphereGeometry,
@@ -15,6 +11,7 @@ import {
 } from 'three';
 import { COMBAT_TIMINGS, GAME_CHARACTERS } from '../config/gameConfig';
 import type { CharacterRig } from '../characters/CharacterRig';
+import { EarthshatterVfx } from '../vfx/EarthshatterVfx';
 
 export interface FighterStats {
   hp: number;
@@ -118,17 +115,14 @@ export class CombatSystem {
   private readonly projectiles: Projectile[] = [];
 
   private readonly ringGeo = new RingGeometry(0.84, 1.0, 40);
-  private readonly discGeo = new CircleGeometry(1.0, 32);
-  private readonly spikeGeo = new ConeGeometry(0.2, 1.0, 5);
-  private readonly frostAuraGeo = new OctahedronGeometry(0.42, 1);
   private readonly mandalaHexGeo = new RingGeometry(0.68, 0.78, 6);
   private readonly mandalaTriGeo = new RingGeometry(0.35, 0.48, 3);
   private readonly slashArcGeo = new RingGeometry(1.1, 2.35, 24, 1, -Math.PI * 0.42, Math.PI * 0.84);
   private readonly sphereGeo = new SphereGeometry(0.32, 14, 10);
   private readonly trailGeo = new SphereGeometry(0.22, 10, 8);
-  private readonly crackBarGeo = new PlaneGeometry(1.0, 0.14);
   private readonly flashLight = new PointLight('#ffaa55', 0, 14, 1.8);
   private readonly swordPosScratch = new Vector3();
+  private readonly earthVfx: EarthshatterVfx;
   private quickSlashCd = 0;
   private pendingSlash: { timer: number; groundY: number } | null = null;
 
@@ -136,7 +130,9 @@ export class CombatSystem {
     this.group.name = 'combat_fx';
     this.p1 = this.makeStats();
     this.p2 = this.makeStats();
-    this.group.add(this.flashLight);
+    const isMobile = typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)').matches ?? false);
+    this.earthVfx = new EarthshatterVfx(isMobile);
+    this.group.add(this.flashLight, this.earthVfx.group);
   }
 
   private flareLight(x: number, y: number, z: number, color: string, intensity = 16): void {
@@ -200,6 +196,7 @@ export class CombatSystem {
     this.quickSlashCd = 0;
     this.pendingSlash = null;
     this.flashLight.intensity = 0;
+    this.earthVfx.reset();
     for (const t of this.telegraphs) {
       this.group.remove(t.mesh);
       t.mat.dispose();
@@ -304,57 +301,18 @@ export class CombatSystem {
     const radius = COMBAT_TIMINGS.earthshatterRadius;
     const fx = rig.root.position.x + Math.sin(rig.locomotion.facingAngle) * 1.15;
     const fz = rig.root.position.z + Math.cos(rig.locomotion.facingAngle) * 1.15;
-    // Glowing frost-charged ground telegraph ring + expanding inner charge disc
-    const mat = new MeshBasicMaterial({
-      color: '#7beeff',
-      transparent: true,
-      opacity: 0.45,
-      side: DoubleSide,
-      blending: AdditiveBlending,
-      depthWrite: false,
-    });
-    const mesh = new Mesh(this.ringGeo, mat);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(fx, groundY + 0.05, fz);
-    mesh.scale.setScalar(radius);
-
-    const innerMat = new MeshBasicMaterial({
-      color: '#e0f8ff',
-      transparent: true,
-      opacity: 0.24,
-      side: DoubleSide,
-      blending: AdditiveBlending,
-      depthWrite: false,
-    });
-    const innerMesh = new Mesh(this.discGeo, innerMat);
-    innerMesh.rotation.x = -Math.PI / 2;
-    innerMesh.position.set(fx, groundY + 0.04, fz);
-    innerMesh.scale.setScalar(radius * 0.15);
-
-    // Frost aura gathering around Paladin's sword hand during wind-up
-    const swordAuraMat = new MeshBasicMaterial({
-      color: '#9cf2ff',
-      transparent: true,
-      opacity: 0.72,
-      wireframe: false,
-      blending: AdditiveBlending,
-      depthWrite: false,
-    });
-    const swordAura = new Mesh(this.frostAuraGeo, swordAuraMat);
+    // Pooled GLSL-shader Earthshatter wind-up (frost aura + glowing ring)
+    this.earthVfx.startWindup(fx, groundY, fz, radius, COMBAT_TIMINGS.earthshatterWindup);
     rig.sockets.handR.getWorldPosition(this.swordPosScratch);
-    swordAura.position.copy(this.swordPosScratch);
-    swordAura.scale.setScalar(0.35);
 
-    this.group.add(mesh, innerMesh, swordAura);
+    const dummyMat = new MeshBasicMaterial({ visible: false });
+    const dummyMesh = new Mesh(this.ringGeo, dummyMat);
+    dummyMesh.visible = false;
     this.telegraphs.push({
       kind: 'earthshatter',
       owner: 'p1',
-      mesh,
-      mat,
-      innerMesh,
-      innerMat,
-      swordAura,
-      swordAuraMat,
+      mesh: dummyMesh,
+      mat: dummyMat,
       x: fx,
       z: fz,
       y: groundY,
@@ -481,51 +439,6 @@ export class CombatSystem {
     this.waves.push({ mesh, mat, elapsed: 0, duration: 0.45, maxRadius });
   }
 
-  private spawnBranchingCrack(x: number, y: number, z: number): void {
-    const g = new Group();
-    g.position.set(x, y + 0.04, z);
-    const mat = new MeshBasicMaterial({
-      color: '#9cf2ff',
-      transparent: true,
-      opacity: 0.92,
-      side: DoubleSide,
-      blending: AdditiveBlending,
-      depthWrite: false,
-    });
-    const spikeMat = new MeshBasicMaterial({
-      color: '#c8f6ff',
-      transparent: true,
-      opacity: 0.9,
-      depthWrite: false,
-    });
-    const spikes: IceSpikeAnim[] = [];
-    for (let i = 0; i < 6; i++) {
-      const ang = (i / 6) * Math.PI * 2 + (i % 2) * 0.2;
-      const bar = new Mesh(this.crackBarGeo, mat);
-      const len = 1.9 + (i % 3) * 0.72;
-      bar.scale.set(len, 1, 1);
-      bar.rotation.x = -Math.PI / 2;
-      bar.rotation.z = ang;
-      bar.position.set(Math.cos(ang) * len * 0.48, 0, Math.sin(ang) * len * 0.48);
-      g.add(bar);
-
-      // Erupting 3D jagged ice spikes along each crack branch (inner -> outer wave!)
-      for (let s = 0; s < 3; s++) {
-        const dist = 0.55 + s * (len * 0.34);
-        const h = (1.15 - s * 0.22) * (0.9 + ((i + s) % 3) * 0.18);
-        const spike = new Mesh(this.spikeGeo, spikeMat);
-        spike.position.set(Math.cos(ang) * dist, 0.01, Math.sin(ang) * dist);
-        spike.rotation.z = (s % 2 === 0 ? 1 : -1) * 0.18;
-        spike.rotation.x = (i % 2 === 0 ? 1 : -1) * 0.14;
-        spike.scale.set(0.68 + s * 0.1, 0.02, 0.68 + s * 0.1);
-        g.add(spike);
-        spikes.push({ mesh: spike, targetHeight: h, delay: s * 0.055 + (i % 2) * 0.02 });
-      }
-    }
-    this.group.add(g);
-    this.cracks.push({ group: g, mat, spikeMat, spikes, elapsed: 0, duration: 2.35 });
-  }
-
   private applyDamage(
     target: FighterStats,
     amount: number,
@@ -555,6 +468,7 @@ export class CombatSystem {
 
   update(delta: number, p1Rig: CharacterRig, p2Rig: CharacterRig): void {
     const dt = Math.min(delta, 0.1);
+    this.earthVfx.update(dt, p1Rig.sockets.handR);
     this.quickSlashCd = Math.max(0, this.quickSlashCd - dt);
     if (this.pendingSlash) {
       this.pendingSlash.timer -= dt;
@@ -637,11 +551,7 @@ export class CombatSystem {
       if (t.elapsed >= t.windup && !t.triggered) {
         t.triggered = true;
         if (t.kind === 'earthshatter') {
-          this.spawnBranchingCrack(t.x, t.y, t.z);
-          this.spawnShockwave(t.x, t.y, t.z, '#ffffff', t.radius * 1.18);
-          this.spawnShockwave(t.x, t.y + 0.04, t.z, '#8beeff', t.radius * 1.56);
-          this.spawnShockwave(t.x, t.y + 0.09, t.z, '#dff8ff', t.radius * 1.95);
-          this.spawnSlashArc(p1Rig, t.y, '#c8f6ff', 1.5);
+          this.earthVfx.triggerImpact(t.x, t.y, t.z, p1Rig.locomotion.facingAngle, t.radius);
           this.flareLight(t.x, t.y, t.z, '#dff8ff', 44);
           this.onImpact?.({ kind: 'earthshatter', x: t.x, y: t.y + 0.1, z: t.z });
           const dx = p2Rig.root.position.x - t.x;

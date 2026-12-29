@@ -43,6 +43,9 @@ const VOLUME_STORAGE_KEY = 'frostspire.volume.v1';
 export class SoundManager {
   private readonly pools = new Map<SoundId, HTMLAudioElement>();
   private readonly missing = new Set<SoundId>();
+  private readonly sampleBuffers = new Map<SoundId, AudioBuffer[]>();
+  private readonly lastVariation = new Map<SoundId, number>();
+  private samplesPreloaded = false;
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private windNode: AudioBufferSourceNode | null = null;
@@ -79,6 +82,52 @@ export class SoundManager {
       void this.ctx.resume().catch(() => {});
     }
     this.ensureAmbience();
+    this.preloadRecordedSamples();
+  }
+
+  private preloadRecordedSamples(): void {
+    if (this.samplesPreloaded || !this.ctx) return;
+    this.samplesPreloaded = true;
+    const ctx = this.ctx;
+    const variations: Partial<Record<SoundId, readonly string[]>> = {
+      earthshatter: ['assets/audio/earthshatter_1.mp3', 'assets/audio/earthshatter_2.mp3', 'assets/audio/earthshatter_3.mp3'],
+      earthshatter_charge: ['assets/audio/earthshatter_charge.mp3'],
+      sword_hit: ['assets/audio/sword_hit_1.mp3', 'assets/audio/sword_hit_2.mp3', 'assets/audio/sword_hit_3.mp3'],
+      step_ice: ['assets/audio/step_ice_1.mp3', 'assets/audio/step_ice_2.mp3', 'assets/audio/step_ice_3.mp3'],
+      step_stone: ['assets/audio/step_stone_1.mp3', 'assets/audio/step_stone_2.mp3', 'assets/audio/step_stone_3.mp3'],
+      parry: ['assets/audio/parry.mp3'],
+      bolt_cast: ['assets/audio/bolt_cast.mp3'],
+      bolt_hit: ['assets/audio/bolt_hit.mp3'],
+      pulse: ['assets/audio/pulse.mp3'],
+      click: ['assets/audio/click.mp3'],
+    };
+    for (const [id, paths] of Object.entries(variations) as [SoundId, readonly string[]][]) {
+      void (async () => {
+        const list: AudioBuffer[] = [];
+        for (const rel of paths) {
+          try {
+            const res = await fetch(resolveAssetUrl(rel));
+            if (!res.ok) continue;
+            const ct = res.headers.get('content-type') || '';
+            if (ct.includes('text/html')) continue;
+            const buf = await ctx.decodeAudioData(await res.arrayBuffer());
+            list.push(buf);
+          } catch {
+            // Optional sample missing — silently fall back to layered synth.
+          }
+        }
+        if (list.length > 0) this.sampleBuffers.set(id, list);
+      })();
+    }
+  }
+
+  /** Briefly lower ambience/music bed so heavy impacts punch through cleanly. */
+  duckAmbience(durationSec = 0.6): void {
+    if (!this.ctx || !this.windGain) return;
+    const now = this.ctx.currentTime;
+    this.windGain.gain.cancelScheduledValues(now);
+    this.windGain.gain.setTargetAtTime(0.012, now, 0.02);
+    this.windGain.gain.setTargetAtTime(0.065, now + durationSec, 0.18);
   }
 
   setMuted(muted: boolean): void {
@@ -143,11 +192,30 @@ export class SoundManager {
 
   play(id: SoundId, volume = 0.72): void {
     if (this.muted || !this.unlocked) return;
-    // Use instant zero-latency Web Audio synthesis directly (avoids 404 network stalls on every button press!).
     void SOUND_FILES[id];
-    void resolveAssetUrl;
     void this.pools;
     void this.missing;
+    if (id === 'earthshatter' || id === 'ko' || id === 'pulse') {
+      this.duckAmbience(id === 'ko' ? 1.1 : 0.65);
+    }
+    const buffers = this.sampleBuffers.get(id);
+    if (buffers && buffers.length > 0 && this.ctx) {
+      let pick = Math.floor(Math.random() * buffers.length);
+      const prev = this.lastVariation.get(id);
+      if (buffers.length > 1 && pick === prev) {
+        pick = (pick + 1 + Math.floor(Math.random() * (buffers.length - 1))) % buffers.length;
+      }
+      this.lastVariation.set(id, pick);
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffers[pick]!;
+      src.playbackRate.value = 0.93 + Math.random() * 0.14;
+      const g = this.ctx.createGain();
+      g.gain.value = Math.max(0.05, Math.min(1, volume));
+      src.connect(g);
+      g.connect(this.masterGain ?? this.ctx.destination);
+      src.start();
+      return;
+    }
     this.playSynth(id, volume);
   }
 

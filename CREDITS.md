@@ -1,16 +1,23 @@
-# Credits & Asset Licenses
+# Audio & Asset Credits (`CREDITS.md`)
 
-## Sound Effects & Ambience
-All active built-in sound effects and ambient wind in `src/audio/SoundManager.ts` are **original procedural Web Audio API synthesis** written directly for this project (CC0 / Public Domain, free for commercial and non-commercial game use, zero external copyrighted audio).
+> **Status**: Recorded third-party audio samples could **not** be automatically downloaded in this sandbox environment. The game ships with a sample-ready `SoundManager` that preloads real `.mp3`/`.wav` files from `public/assets/audio/` whenever present, avoids repeating the same variation twice in a row, adds slight random pitch variance, and ducks music/ambience on heavy impacts. Until real samples are placed in `public/assets/audio/`, it uses a layered procedural Web Audio fallback.
 
-Optional real audio overrides can be dropped into `public/assets/audio/` using the filenames below (`SoundManager` automatically prefers real MP3 files over synthesized foley):
-- `earthshatter.mp3`, `parry.mp3`, `pulse.mp3`, `bolt_cast.mp3`, `bolt_hit.mp3`, `sword_hit.mp3`, `swing.mp3`, `hurt.mp3`, `death.mp3`, `ko.mp3`, `step_ice.mp3`, `step_stone.mp3`, `click.mp3`
+## Recommended Free Game-Safe Packs (Drop into `public/assets/audio/`)
 
-Recommended CC0 / game-licensed free audio libraries:
-- **Kenney Audio Packs** (CC0) — https://kenney.nl/assets?q=audio
-- **Freesound.org** (filter by **Creative Commons 0**) — https://freesound.org
-- **OpenGameArt.org** (filter by **CC0 / CC-BY**) — https://opengameart.org
+| Role | Drop-in Filename(s) | Recommended Source | Licence |
+|---|---|---|---|
+| **Earthshatter charge (rising)** | `earthshatter_charge.mp3` | Sonniss GameAudioGDC (Ice/Magic riser) or Freesound ("ice charge riser") | Royalty-free / CC0 |
+| **Earthshatter impact (crack + thud + debris)** | `earthshatter_1.mp3`, `earthshatter_2.mp3`, `earthshatter_3.mp3` | Kenney *Impact Sounds* (CC0) layered with Freesound ("ice crack shatter") | CC0 |
+| **Sword hit (3 variations)** | `sword_hit_1.mp3`, `sword_hit_2.mp3`, `sword_hit_3.mp3` | Kenney *RPG Audio* / *Impact Sounds* | CC0 |
+| **Footsteps on ice (3 variations)** | `step_ice_1.mp3`, `step_ice_2.mp3`, `step_ice_3.mp3` | Freesound ("footstep snow ice crunch" — filter by CC0) | CC0 |
+| **Footsteps on stone (3 variations)** | `step_stone_1.mp3`, `step_stone_2.mp3`, `step_stone_3.mp3` | Kenney *Impact Sounds* / Freesound (filter by CC0) | CC0 |
+| **Parry / deflect** | `parry.mp3` | Freesound ("sword clang metal ring" — filter by CC0) | CC0 |
+| **Crimson bolt / pulse** | `bolt_cast.mp3`, `bolt_hit.mp3`, `pulse.mp3` | Sonniss GameAudioGDC (Sci-Fi / Magic Whoosh) | Royalty-free |
+| **UI click** | `click.mp3` | Kenney *UI Audio* | CC0 |
 
-## 3D Characters & Animations
-- Character models & mocap animations packed from Mixamo FBXs (`p1_paladin_packed.glb`, `p2_brute_packed.glb`) via `scripts/pack_mixamo_to_glb.py`.
-- Arena geometry, ruins, sky dome, ice shaders, and textures: original procedural Three.js code written for this project.
+### Where to download
+- **Kenney (100% CC0)**: https://kenney.nl/assets?q=audio
+- **Sonniss GameAudioGDC (Royalty-free, commercial OK)**: https://sonniss.com/gameaudiogdc
+- **Freesound (Filter by License → Creative Commons 0)**: https://freesound.org
+
+When you drop any of the files above into `public/assets/audio/`, `SoundManager` automatically decodes and plays them with zero code changes, picking a random variation without repeating the previous one.
