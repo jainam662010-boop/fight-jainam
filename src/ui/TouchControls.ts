@@ -1,4 +1,4 @@
-export type Btn = 'power1' | 'power2' | 'roll' | 'slide';
+export type Btn = 'power1' | 'power2' | 'power' | 'roll' | 'slide';
 export type TouchMode = 'auto' | 'on' | 'off';
 
 const TOUCH_MODE_KEY = 'frostspire.touchMode.v1';
@@ -170,16 +170,19 @@ export function mountTouchControls(parent: HTMLElement, o: TouchOptions): TouchC
       ? [
           ['power1', 'Bolt', 16, 18, 70],
           ['power2', 'Pulse', 22, 102, 60],
+          ['power', 'Roar', 98, 96, 56],
         ]
       : o.fighter === 'silva'
         ? [
             ['power1', 'Ankh', 16, 18, 70],
             ['power2', 'Guard', 22, 102, 60],
+            ['power', 'Aegis', 98, 96, 56],
             ['roll', 'Roll', 98, 22, 58],
           ]
         : [
             ['power1', 'Quake', 16, 18, 70],
             ['power2', 'Guard', 22, 102, 60],
+            ['power', 'Surge', 98, 96, 56],
           ];
   const btnMap = new Map<Btn, HTMLButtonElement>();
   for (const [id, label, r, b, size] of layout) {

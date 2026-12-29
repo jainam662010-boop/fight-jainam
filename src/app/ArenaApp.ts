@@ -572,6 +572,7 @@ export class ArenaApp {
         }
         if (!pressed) return;
         if (id === 'power1') this.input.queueAction('p1', 'light');
+        else if (id === 'power') this.input.queueAction('p1', 'power');
         else if (id === 'roll') this.input.queueAction('p1', 'roll');
         else if (id === 'slide') this.input.queueAction('p1', 'slide');
       },
