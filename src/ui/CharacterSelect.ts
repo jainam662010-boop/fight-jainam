@@ -152,15 +152,20 @@ const CSS = `
 .cs button:disabled{opacity:.52;cursor:default;transform:none}
 .cs button:focus-visible{outline:2.5px solid #fff;outline-offset:3px}
 @media (max-height:500px){
-  .cs{font-size:13px;gap:8px;padding:max(10px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
-  .cs h1{font-size:15px}
-  .cs-info{padding:10px 12px}
-  .cs h2{font-size:24px}
-  .cs-ability{padding:7px 10px}
-  .cs-tile{min-width:104px;height:46px;font-size:12px}
-  .cs-bottom{flex-direction:row;flex-wrap:wrap;justify-content:center;gap:8px}
-  .cs-status{width:100%;text-align:center;min-height:14px}
-  .cs-lock{min-width:170px;min-height:46px;font-size:14px !important}
+  .cs{font-size:13px;gap:6px;padding:max(8px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(22px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+  .cs-eyebrow{font-size:9px}
+  .cs h1{font-size:14px}
+  .cs-back{min-height:36px;padding:0 12px;font-size:11px !important;top:max(8px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left))}
+  .cs-info{padding:9px 11px}
+  .cs h2{font-size:22px;margin-bottom:4px}
+  .cs-info p{font-size:12px}
+  .cs-ability{padding:6px 9px}
+  .cs-ability b{font-size:13px}
+  .cs-ability span.cs-desc{font-size:11px}
+  .cs-tile{min-width:96px;height:42px;font-size:11px;padding:0 10px}
+  .cs-bottom{flex-direction:row;flex-wrap:wrap;justify-content:center;gap:6px}
+  .cs-status{width:100%;text-align:center;min-height:13px;font-size:11px}
+  .cs-lock{min-width:152px;min-height:42px;font-size:13px !important}
 }
 @media (orientation:portrait){
   .cs{grid-template:auto 1fr auto auto auto/1fr;background:linear-gradient(180deg,rgba(6,11,20,0.82),rgba(6,11,20,0.18) 38%,rgba(6,11,20,0.88))}

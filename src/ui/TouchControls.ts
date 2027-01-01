@@ -56,10 +56,10 @@ const CSS = `
 .tc-base.is-active{opacity:.95}
 .tc-nub{width:44px;height:44px;background:rgba(155,120,74,0.82);border:1px solid rgba(228,234,242,0.55);left:50%;top:50%}
 .tc button{position:absolute;pointer-events:auto;border:1px solid #9b784a;
-  background:rgba(16,23,34,0.82);
+  background:rgba(16,23,34,0.82);padding:0;margin:0;line-height:1;
   color:#e4eaf2;font:inherit;border-radius:50%;
   display:flex;align-items:center;justify-content:center;
-  right:calc(var(--r) + env(safe-area-inset-right));bottom:calc(var(--b) + env(safe-area-inset-bottom));
+  right:calc(var(--r) + env(safe-area-inset-right));bottom:max(20px,calc(var(--b) + env(safe-area-inset-bottom)));
   transition:transform .08s ease,background .1s ease,border-color .1s ease}
 .tc button::after{content:'';position:absolute;inset:-3px;border-radius:50%;pointer-events:none;
   background:conic-gradient(var(--a) var(--cd,0deg),transparent 0);
@@ -69,8 +69,8 @@ const CSS = `
 .tc button.is-cooling::after{opacity:.95}
 .tc button.is-cooling{opacity:.68}
 .tc button.on{background:var(--a);border-color:#e4eaf2;color:#0b101c;transform:scale(.93)}
-.tc .tc-full{width:38px;height:38px;border-radius:0;top:calc(52px + env(safe-area-inset-top));bottom:auto;
-  right:calc(10px + env(safe-area-inset-right));left:auto;margin-left:0;font-size:17px;border-color:#9b784a;opacity:.82}
+.tc .tc-full{width:34px;height:34px;border-radius:0;top:calc(50px + env(safe-area-inset-top));bottom:auto;
+  right:calc(10px + env(safe-area-inset-right));left:auto;margin-left:0;font-size:16px;border-color:#9b784a;opacity:.85}
 `;
 
 export async function goFullscreen(): Promise<void> {
@@ -168,21 +168,21 @@ export function mountTouchControls(parent: HTMLElement, o: TouchOptions): TouchC
   const layout: [Btn, string, number, number, number][] =
     o.fighter === 'p2'
       ? [
-          ['power1', 'Bolt', 16, 18, 70],
-          ['power2', 'Pulse', 22, 102, 60],
-          ['power', 'Roar', 98, 96, 56],
+          ['power1', 'Bolt', 16, 26, 68],
+          ['power2', 'Pulse', 20, 108, 58],
+          ['power', 'Roar', 94, 100, 54],
         ]
       : o.fighter === 'silva'
         ? [
-            ['power1', 'Ankh', 16, 18, 70],
-            ['power2', 'Guard', 22, 102, 60],
-            ['power', 'Aegis', 98, 96, 56],
-            ['roll', 'Roll', 98, 22, 58],
+            ['power1', 'Ankh', 16, 26, 68],
+            ['power2', 'Guard', 20, 108, 58],
+            ['power', 'Aegis', 94, 100, 54],
+            ['roll', 'Roll', 94, 28, 56],
           ]
         : [
-            ['power1', 'Quake', 16, 18, 70],
-            ['power2', 'Guard', 22, 102, 60],
-            ['power', 'Surge', 98, 96, 56],
+            ['power1', 'Quake', 16, 26, 68],
+            ['power2', 'Guard', 20, 108, 58],
+            ['power', 'Surge', 94, 100, 54],
           ];
   const btnMap = new Map<Btn, HTMLButtonElement>();
   for (const [id, label, r, b, size] of layout) {

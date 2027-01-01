@@ -14,7 +14,7 @@ describe('quality presets and controller', () => {
 
   it('selects conservative defaults for phones and save-data browsers', () => {
     expect(chooseInitialQuality({ coarsePointer: true, hardwareConcurrency: 4, deviceMemory: 4 })).toBe('low');
-    expect(chooseInitialQuality({ coarsePointer: true, hardwareConcurrency: 8, deviceMemory: 8 })).toBe('medium');
+    expect(chooseInitialQuality({ coarsePointer: true, hardwareConcurrency: 8, deviceMemory: 8 })).toBe('low');
     expect(chooseInitialQuality({ coarsePointer: false, saveData: true, hardwareConcurrency: 16 })).toBe('low');
     expect(chooseInitialQuality({ coarsePointer: false, hardwareConcurrency: 8, deviceMemory: 8 })).toBe('high');
   });

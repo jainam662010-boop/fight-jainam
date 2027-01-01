@@ -535,33 +535,41 @@ export class MenuOverlay {
           <div class="lobby-stack">
             ${
               isPause
-                ? `<button type="button" class="lobby-action-btn lobby-action-btn--primary" data-p="resume">RESUME</button>
-                   <button type="button" class="lobby-action-btn" data-p="rematch">REMATCH</button>`
-                : ''
+                ? `<div class="pause-actions-grid">
+                     <button type="button" class="lobby-action-btn lobby-action-btn--primary" data-p="resume">RESUME</button>
+                     <button type="button" class="lobby-action-btn" data-p="rematch">REMATCH</button>
+                     <button type="button" class="lobby-action-btn" data-p="mute">SOUND: ${this.muted ? 'OFF' : 'ON'}</button>
+                     <button type="button" class="lobby-action-btn" data-p="menu">MAIN MENU</button>
+                   </div>`
+                : `<button type="button" class="lobby-action-btn" data-p="mute">SOUND: ${this.muted ? 'OFF' : 'ON'}</button>`
             }
-            <button type="button" class="lobby-action-btn" data-p="mute">SOUND: ${this.muted ? 'OFF' : 'ON'}</button>
             <label class="lobby-slider">
               <span>VOLUME</span>
               <input type="range" min="0" max="100" value="${Math.round(this.volume * 100)}" data-p-vol />
               <span data-p-vol-pct>${Math.round(this.volume * 100)}%</span>
             </label>
-            <div class="lobby-section-label" style="margin-top:6px">GRAPHICS QUALITY</div>
-            <div class="lobby-row">
-              ${QUALITY_LEVELS.map((q) => `
-                <button type="button" class="lobby-sub-btn ${q === this.selectedQuality ? 'is-active' : ''}" data-p-q="${q}">
-                  ${QUALITY_PRESETS[q].label}
-                </button>
-              `).join('')}
+            <div class="pause-toggles-grid">
+              <div>
+                <div class="lobby-section-label">GRAPHICS QUALITY</div>
+                <div class="lobby-row">
+                  ${QUALITY_LEVELS.map((q) => `
+                    <button type="button" class="lobby-sub-btn ${q === this.selectedQuality ? 'is-active' : ''}" data-p-q="${q}">
+                      ${QUALITY_PRESETS[q].label}
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+              <div>
+                <div class="lobby-section-label">Touch controls</div>
+                <div class="lobby-row">
+                  ${(['auto', 'on', 'off'] as const).map((m) => `
+                    <button type="button" class="lobby-sub-btn ${m === this.touchMode ? 'is-active' : ''}" data-p-touch="${m}">
+                      ${m === 'auto' ? 'Auto' : m === 'on' ? 'On' : 'Off'}
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
             </div>
-            <div class="lobby-section-label" style="margin-top:6px">Touch controls</div>
-            <div class="lobby-row">
-              ${(['auto', 'on', 'off'] as const).map((m) => `
-                <button type="button" class="lobby-sub-btn ${m === this.touchMode ? 'is-active' : ''}" data-p-touch="${m}">
-                  ${m === 'auto' ? 'Auto' : m === 'on' ? 'On' : 'Off'}
-                </button>
-              `).join('')}
-            </div>
-            ${isPause ? `<button type="button" class="lobby-action-btn" data-p="menu">MAIN MENU</button>` : ''}
           </div>
         </div>
       `;

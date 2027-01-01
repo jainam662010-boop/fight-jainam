@@ -2045,6 +2045,8 @@ html[data-screen='menu'] .telemetry,
 html[data-screen='menu'] .map-switcher,
 html[data-screen='menu'] .quality,
 html[data-screen='menu'] .combat-hud,
+html[data-screen='menu'] .pause-fab,
+.pause-fab[hidden],
 html[data-screen='menu'] .skip-intro,
 html[data-screen='menu'] .touch-controls,
 html[data-screen='menu'] .mobile-controls {
@@ -2621,8 +2623,70 @@ html[data-screen='menu'] .mobile-controls {
     font-size: 11px !important;
   }
   .lobby-sub-btn {
-    min-height: 38px !important;
+    min-height: 36px !important;
     font-size: 10px !important;
+  }
+
+  /* Compact modals so Pause / Settings / Room ALWAYS fit inside 740x360 without clipping! */
+  .lobby-modal {
+    width: min(560px, calc(100vw - 24px)) !important;
+    padding: 10px 14px !important;
+    gap: 6px !important;
+  }
+  .lobby-modal__head {
+    gap: 6px !important;
+  }
+  .lobby-back-btn {
+    min-height: 32px !important;
+    padding: 0 10px !important;
+    font-size: 10px !important;
+  }
+  .lobby-stack {
+    gap: 6px !important;
+  }
+  .lobby-action-btn {
+    min-height: 36px !important;
+    padding: 0 12px !important;
+    font-size: 11px !important;
+  }
+  .lobby-slider {
+    padding: 2px 0 !important;
+    font-size: 10px !important;
+  }
+  .pause-actions-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .pause-toggles-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    align-items: start;
+  }
+  .pause-toggles-grid .lobby-section-label {
+    margin-top: 0 !important;
+    margin-bottom: 3px;
+  }
+  .pause-toggles-grid .lobby-row {
+    gap: 5px;
+    flex-wrap: nowrap;
+  }
+  .pause-toggles-grid .lobby-sub-btn {
+    min-height: 32px !important;
+    padding: 0 8px !important;
+    flex: 1;
+  }
+  .lobby-top__controls {
+    gap: 6px !important;
+  }
+  .lobby-name {
+    min-height: 38px !important;
+    padding: 0 8px !important;
+  }
+  .lobby-icon-btn {
+    min-height: 38px !important;
+    width: 38px !important;
   }
 }
 

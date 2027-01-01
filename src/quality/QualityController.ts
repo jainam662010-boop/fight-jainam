@@ -28,11 +28,10 @@ export interface StorageLike {
 export function chooseInitialQuality(hints: DeviceHints): QualityLevel {
   if (hints.saveData) return 'low';
 
-  // Start modern phones on Medium (1.5x crisp DPR) so displays don't look blurry;
-  // auto-DPR safely scales down only if sustained FPS drops below 20.
+  // Default phones to Low so boot stays fast & smooth (no Reflector/EffectComposer/shadow map stall).
+  // Players can raise quality to Medium/High in Settings/Pause at any time.
   if (hints.coarsePointer) {
-    const lowMem = (hints.deviceMemory ?? 6) <= 4;
-    return lowMem ? 'low' : 'medium';
+    return 'low';
   }
 
   const manyCores = (hints.hardwareConcurrency ?? 4) >= 8;

@@ -92,16 +92,32 @@ export class CharacterStage {
   async loadModels(): Promise<void> {
     const expectedP1 = CharacterStage.modelPathFor(this.combat.p1Archetype);
     const expectedP2 = CharacterStage.modelPathFor(this.p2Archetype);
+    const nextFrame = () => new Promise<void>((resolve) => {
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
+      else setTimeout(resolve, 0);
+    });
     let lastError: unknown;
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const results = await Promise.allSettled([
-        this.p1.hasVisibleModelFor(expectedP1) ? Promise.resolve(this.p1.audit) : this.p1.swapModel(expectedP1),
-        this.p2.hasVisibleModelFor(expectedP2) ? Promise.resolve(this.p2.audit) : this.p2.swapModel(expectedP2),
-      ]);
+      // Stagger P1 & P2 GLB decoding across frames so the main thread stays responsive during load.
+      let err1: unknown = null;
+      let err2: unknown = null;
+      if (!this.p1.hasVisibleModelFor(expectedP1)) {
+        try {
+          await this.p1.swapModel(expectedP1);
+        } catch (err) {
+          err1 = err;
+        }
+        await nextFrame();
+      }
+      if (!this.p2.hasVisibleModelFor(expectedP2)) {
+        try {
+          await this.p2.swapModel(expectedP2);
+        } catch (err) {
+          err2 = err;
+        }
+      }
       if (this.modelsReady) return;
-      lastError = results.find((result) => result.status === 'rejected')?.status === 'rejected'
-        ? (results.find((result) => result.status === 'rejected') as PromiseRejectedResult).reason
-        : new Error('Both fighter models did not mount visibly after loading.');
+      lastError = err1 ?? err2 ?? new Error('Both fighter models did not mount visibly after loading.');
     }
     throw lastError instanceof Error ? lastError : new Error(String(lastError ?? 'Fighter models failed to load.'));
   }
