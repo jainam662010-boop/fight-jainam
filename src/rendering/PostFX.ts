@@ -1,4 +1,5 @@
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import type { Camera, Scene, WebGLRenderer } from 'three';
@@ -42,19 +43,18 @@ const GRADE_BLUR_SHADER = {
         col = acc;
       }
 
-      // Film color grading: cool slate-blue shadows, warm bronze-gold highlight roll-off
+      // Film color grading in sRGB display space (after OutputPass ACESFilmic + gamma encoding!)
       float luma = dot(col, vec3(0.299, 0.587, 0.114));
-      vec3 shadowTint = vec3(0.92, 0.97, 1.06);
-      vec3 highlightTint = vec3(1.06, 1.01, 0.93);
-      col *= mix(shadowTint, highlightTint, smoothstep(0.18, 0.82, luma));
+      vec3 shadowTint = vec3(0.97, 0.99, 1.03);
+      vec3 highlightTint = vec3(1.03, 1.01, 0.97);
+      col *= mix(shadowTint, highlightTint, smoothstep(0.18, 0.85, luma));
 
-      // Gentle cinematic contrast S-curve + slight midtone lift so dark stone stays readable
-      col *= 1.04;
-      col = mix(col, smoothstep(0.0, 1.0, col), 0.10);
+      // Gentle contrast curve without crushing dark armor or faces
+      col = mix(col, smoothstep(0.0, 1.0, col), 0.06);
 
       // Subtle atmospheric vignette
       float d = length(dir * vec2(1.12, 1.0));
-      float vig = 1.0 - smoothstep(0.58, 1.0, d) * 0.18;
+      float vig = 1.0 - smoothstep(0.60, 1.04, d) * 0.16;
       col *= vig;
 
       // Anti-banding film grain dither (barely perceptible)
@@ -74,6 +74,7 @@ const GRADE_BLUR_SHADER = {
 export class PostFX {
   private composer: EffectComposer | null = null;
   private renderPass: RenderPass | null = null;
+  private outputPass: OutputPass | null = null;
   private gradePass: ShaderPass | null = null;
   private enabled = false;
   private blurStrength = 0;
@@ -109,11 +110,14 @@ export class PostFX {
       return;
     }
 
-    if (!this.composer || !this.renderPass || !this.gradePass) {
+    if (!this.composer || !this.renderPass || !this.outputPass || !this.gradePass) {
       this.composer = new EffectComposer(this.renderer);
       this.renderPass = new RenderPass(scene, camera);
+      // OutputPass applies ACESFilmic tone mapping + linear->sRGB gamma encoding so characters never render dark!
+      this.outputPass = new OutputPass();
       this.gradePass = new ShaderPass(GRADE_BLUR_SHADER);
       this.composer.addPass(this.renderPass);
+      this.composer.addPass(this.outputPass);
       this.composer.addPass(this.gradePass);
     }
     this.renderPass.scene = scene;
@@ -127,6 +131,7 @@ export class PostFX {
     this.composer?.dispose();
     this.composer = null;
     this.renderPass = null;
+    this.outputPass = null;
     this.gradePass = null;
   }
 }

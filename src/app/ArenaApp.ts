@@ -5,11 +5,10 @@ import { ArenaCamera } from '../camera/ArenaCamera';
 import { CAMERA_RIG } from '../camera/cameraRig';
 import { SmartArenaCamera } from '../camera/SmartArenaCamera';
 import { CharacterStage, type CharacterStageSnapshot } from '../characters/CharacterStage';
-import { preloadCharacterGlb } from '../characters/CharacterRig';
 import { FixedStepClock } from '../core/FixedStepClock';
 import { createEmptyCommand, type PlayerInputCommand } from '../core/InputCommand';
 import { PeerJsAdapter } from '../core/PeerJsAdapter';
-import type { MatchSimSnapshot } from '../core/SimulationState';
+import type { FighterArchetype, MatchSimSnapshot } from '../core/SimulationState';
 import { InputManager } from '../core/InputManager';
 import { FrameStatsTracker } from '../performance/FrameStats';
 import { QualityController, readBrowserHints } from '../quality/QualityController';
@@ -74,8 +73,12 @@ export class ArenaApp {
   private latestRemoteInput: PlayerInputCommand | null = null;
   private latestRemoteSnapshot: MatchSimSnapshot | null = null;
   private lastGuestInputSeq = 0;
-  private localModelsReady = false;
   private remoteModelsReady = false;
+  private modelLoadPromise: Promise<void> | null = null;
+  private localStartPending = false;
+  private selectStartPending = false;
+  private matchRestartPending = false;
+  private modelErrorEl: HTMLDivElement | null = null;
   private rematchLocalAccepted = false;
   private rematchRemoteAccepted = false;
   private guestSendAccum = 0;
@@ -225,11 +228,7 @@ export class ArenaApp {
     });
     this.menu = new MenuOverlay(elements.hudRoot, {
       onStartLocal: (mapId) => {
-        // Fighter is already picked in the lobby — launch straight into the match (no duplicate select screen!).
-        this.setMap(mapId);
-        this.resetMatch();
-        this.startIntroSweep();
-        this.startCountdown();
+        void this.startLocalMatch(mapId);
       },
       onOpenFighterSelect: () => {
         this.menu.show('hidden');
@@ -237,7 +236,9 @@ export class ArenaApp {
       },
       onSelectMap: (mapId) => this.setMap(mapId),
       onSelectFighter: (fighter) => {
-        this.applyFighterPick(fighter);
+        void this.applyFighterPick(fighter).catch((error: unknown) => this.showModelLoadError(error, () => {
+          void this.applyFighterPick(fighter).catch((retryError: unknown) => this.showModelLoadError(retryError, () => void this.applyFighterPick(fighter)));
+        }));
         this.menu.setFighter(fighter);
         const rig = fighter === 'p2' ? this.stageChars.p2 : this.stageChars.p1;
         rig.playVictory();
@@ -314,7 +315,7 @@ export class ArenaApp {
       this.charSelect?.setOpponent(id);
       const arch = id === 'p2' ? 'brute' : id === 'silva' ? 'silva' : 'paladin';
       if (this.network.role === 'host') {
-        void this.stageChars.setSlotArchetype('p2', arch);
+        this.requestArchetypeModel('p2', arch);
       }
       this.menu.setOpponentSlot({
         name: name?.trim() || 'Opponent',
@@ -360,19 +361,14 @@ export class ArenaApp {
     this.network.onRemoteRematch(() => {
       this.rematchRemoteAccepted = true;
       if (this.rematchLocalAccepted) {
-        if (this.network.role === 'host') this.network.sendMatchReset();
-        this.resetMatch();
-        this.menu.show('hidden');
-        this.startCountdown();
+        void this.restartMatchWhenReady(this.network.role === 'host');
       } else {
         const status = this.koBanner?.querySelector<HTMLElement>('[data-ko-rematch-status]');
         if (status) status.textContent = 'Opponent wants a rematch!';
       }
     });
     this.network.onRemoteMatchReset(() => {
-      this.resetMatch();
-      this.menu.show('hidden');
-      this.startCountdown();
+      void this.restartMatchWhenReady(false);
     });
     this.network.onRemoteLeave(() => {
       this.latestRemoteInput = null;
@@ -499,7 +495,7 @@ export class ArenaApp {
       this.showKoBanner(winner);
     };
     this.stageChars.onRemoteArchetypeChange = (slot, archetype) => {
-      void this.stageChars.setSlotArchetype(slot, archetype);
+      this.requestArchetypeModel(slot, archetype);
     };
     this.stageChars.onRemoteMoveVfx = (_slot, move) => {
       this.sound.unlock();
@@ -689,62 +685,160 @@ export class ArenaApp {
 
   private requestRematch(): void {
     if (this.network.role === 'local') {
-      this.resetMatch();
+      void this.restartMatchWhenReady(false);
       return;
     }
     this.rematchLocalAccepted = true;
     this.network.sendRematch();
     if (this.rematchRemoteAccepted) {
-      if (this.network.role === 'host') this.network.sendMatchReset();
-      this.resetMatch();
-      this.menu.show('hidden');
-      this.startCountdown();
+      void this.restartMatchWhenReady(this.network.role === 'host');
     } else {
       const status = this.koBanner?.querySelector<HTMLElement>('[data-ko-rematch-status]');
       if (status) status.textContent = 'Waiting for opponent to accept…';
     }
   }
 
-  private applyFighterPick(id: Fighter['id']): void {
+  private async restartMatchWhenReady(sendHostReset: boolean): Promise<void> {
+    if (this.matchRestartPending) return;
+    this.matchRestartPending = true;
+    try {
+      await this.ensureModelsReady();
+      if (!this.stageChars.modelsReady) throw new Error('Both fighters must be visible before rematching.');
+      if (sendHostReset && this.network.role === 'host') this.network.sendMatchReset();
+      this.resetMatch();
+      this.menu.show('hidden');
+      this.startCountdown();
+    } catch (error) {
+      this.showModelLoadError(error, () => {
+        this.hideModelLoadError();
+        void this.restartMatchWhenReady(sendHostReset);
+      });
+    } finally {
+      this.matchRestartPending = false;
+    }
+  }
+
+  private async applyFighterPick(id: Fighter['id']): Promise<void> {
     const archetype = id === 'p2' ? 'brute' : id === 'silva' ? 'silva' : 'paladin';
     if (this.network.role === 'host') {
       // Online host always owns slot p1 — can pick ANY fighter (mirror matches supported!).
       this.combatHud.setLocalPlayer('p1', id === 'silva' ? 'SILVA' : id === 'p2' ? 'BRUTE' : 'PALADIN');
-      void this.stageChars.setSlotArchetype('p1', archetype);
+      await this.stageChars.setSlotArchetype('p1', archetype);
       return;
     }
     if (this.network.role === 'guest') {
       // Online guest always owns slot p2 — can pick ANY fighter (never changes host's model!).
       this.combatHud.setLocalPlayer('p2', id === 'silva' ? 'SILVA' : id === 'p2' ? 'BRUTE' : 'PALADIN');
-      void this.stageChars.setSlotArchetype('p2', archetype);
+      await this.stageChars.setSlotArchetype('p2', archetype);
       return;
     }
     if (id === 'silva') {
       this.stageChars.combat.p1Archetype = 'silva';
       this.setLocalPlayerSide('p1');
       this.combatHud.setLocalPlayer('p1', 'SILVA');
-      void this.stageChars.p1.swapModel('assets/models/characters/p3_fate_knight_packed.glb');
+      await this.stageChars.p1.swapModel('assets/models/characters/p3_fate_knight_packed.glb');
     } else if (id === 'p1') {
       this.stageChars.combat.p1Archetype = 'paladin';
       this.setLocalPlayerSide('p1');
       this.combatHud.setLocalPlayer('p1', 'PALADIN');
-      void this.stageChars.p1.swapModel('assets/models/characters/p1_paladin_packed.glb');
+      await this.stageChars.p1.swapModel('assets/models/characters/p1_paladin_packed.glb');
     } else {
       this.setLocalPlayerSide('p2');
-      void this.stageChars.setSlotArchetype('p2', 'brute');
+      await this.stageChars.setSlotArchetype('p2', 'brute');
     }
   }
 
-  private tryStartAfterSelect(): void {
+  private requestArchetypeModel(slot: 'p1' | 'p2', archetype: FighterArchetype): void {
+    void this.stageChars.setSlotArchetype(slot, archetype).catch((error: unknown) => {
+      this.showModelLoadError(error, () => {
+        this.hideModelLoadError();
+        this.requestArchetypeModel(slot, archetype);
+      });
+    });
+  }
+
+  private requestModelPath(slot: 'p1' | 'p2', path: string): void {
+    const rig = slot === 'p1' ? this.stageChars.p1 : this.stageChars.p2;
+    void rig.swapModel(path).catch((error: unknown) => {
+      this.showModelLoadError(error, () => {
+        this.hideModelLoadError();
+        this.requestModelPath(slot, path);
+      });
+    });
+  }
+
+  private async startLocalMatch(mapId: MapId): Promise<void> {
+    if (this.localStartPending) return;
+    this.localStartPending = true;
+    this.hideModelLoadError();
+    this.hud.setModelStatus('Loading both fighters…');
+    try {
+      await this.ensureModelsReady();
+      if (!this.stageChars.modelsReady) throw new Error('Both fighter models must be visible before a match can start.');
+      this.setMap(mapId);
+      this.resetMatch();
+      this.startIntroSweep();
+      this.startCountdown();
+    } catch (error) {
+      this.showModelLoadError(error, () => void this.startLocalMatch(mapId));
+    } finally {
+      this.localStartPending = false;
+    }
+  }
+
+  private async ensureModelsReady(): Promise<void> {
+    if (this.stageChars.modelsReady) return;
+    let task = this.modelLoadPromise;
+    if (!task) {
+      task = this.stageChars.loadModels();
+      this.modelLoadPromise = task;
+    }
+    try {
+      await task;
+    } finally {
+      if (this.modelLoadPromise === task) this.modelLoadPromise = null;
+    }
+    if (!this.stageChars.modelsReady) throw new Error('Both fighter models did not become visible.');
+  }
+
+  private showModelLoadError(error: unknown, retry: () => void): void {
+    const message = error instanceof Error ? error.message : String(error);
+    this.hud.setModelStatus('Fighter model load failed — retry available');
+    this.modelErrorEl?.remove();
+    const panel = document.createElement('div');
+    panel.dataset.modelLoadError = 'true';
+    panel.setAttribute('role', 'alert');
+    panel.style.cssText = 'position:fixed;z-index:100;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,calc(100vw - 32px));padding:20px;background:rgba(9,16,27,.96);border:1px solid #d89b52;color:#f2f6fb;font:600 14px/1.5 system-ui;box-shadow:0 16px 48px #0009';
+    const text = document.createElement('p');
+    text.textContent = `Could not load both fighter models. ${message}`;
+    const actions = document.createElement('div');
+    actions.style.cssText = 'display:flex;gap:10px;justify-content:flex-end;margin-top:16px';
+    const retryButton = document.createElement('button');
+    retryButton.type = 'button';
+    retryButton.textContent = 'RETRY LOAD';
+    retryButton.onclick = () => retry();
+    const closeButton = document.createElement('button');
+    closeButton.type = 'button';
+    closeButton.textContent = 'CLOSE';
+    closeButton.onclick = () => this.hideModelLoadError();
+    for (const button of [retryButton, closeButton]) button.style.cssText = 'padding:9px 13px;background:#15273b;color:#fff;border:1px solid #6485a4;cursor:pointer;font-weight:800';
+    actions.append(retryButton, closeButton);
+    panel.append(text, actions);
+    this.elements.hudRoot.appendChild(panel);
+    this.modelErrorEl = panel;
+  }
+
+  private hideModelLoadError(): void {
+    this.modelErrorEl?.remove();
+    this.modelErrorEl = null;
+  }
+
+  private async tryStartAfterSelect(): Promise<void> {
     if (!this.charSelect) return;
     if (!this.selectLocalLocked) {
       if (this.selectOnline && this.selectRemoteLocked) {
         this.charSelect.setStatus('Opponent locked in — choose your fighter!');
       }
-      return;
-    }
-    if (!this.localModelsReady) {
-      this.charSelect.setStatus('Loading fighter models & shaders…');
       return;
     }
     if (this.selectOnline) {
@@ -757,7 +851,26 @@ export class ArenaApp {
         return;
       }
     }
-    this.closeCharacterSelect(true);
+    if (this.selectStartPending) return;
+    const select = this.charSelect;
+    this.selectStartPending = true;
+    select.setStatus('Mounting both fighters…');
+    try {
+      await this.stageChars.loadModels();
+      if (this.charSelect !== select || !this.selectLocalLocked || (this.selectOnline && !this.selectRemoteLocked)) return;
+      if (!this.stageChars.modelsReady) throw new Error('Both selected fighter models are not visible yet.');
+      this.rendererHost.renderer.compile(this.activeMap === 'frostspire' ? this.frostWorld.scene : this.warWorld.scene, this.camera.camera);
+      if (this.selectOnline) this.network.sendReady();
+      this.closeCharacterSelect(true);
+    } catch (error) {
+      select.setStatus('A fighter failed to load. Retry, or go back to the lobby.');
+      this.showModelLoadError(error, () => {
+        this.hideModelLoadError();
+        void this.tryStartAfterSelect();
+      });
+    } finally {
+      this.selectStartPending = false;
+    }
   }
 
   private openCharacterSelect(online: boolean, returnToLobbyOnLock = false): void {
@@ -765,7 +878,6 @@ export class ArenaApp {
     this.selectOnline = online;
     this.selectLocalLocked = false;
     this.selectRemoteLocked = false;
-    this.localModelsReady = false;
     this.remoteModelsReady = !online;
     this.lastGuestInputSeq = 0;
     this.paused = true;
@@ -790,7 +902,7 @@ export class ArenaApp {
           this.selectPreviewId = mySlot === 'p2' ? 'p2' : 'p1';
           this.stageChars.p1.root.visible = mySlot === 'p1';
           this.stageChars.p2.root.visible = mySlot === 'p2';
-          void this.stageChars.setSlotArchetype(mySlot, arch);
+          this.requestArchetypeModel(mySlot, arch);
           const rig = mySlot === 'p2' ? this.stageChars.p2 : this.stageChars.p1;
           rig.player.playState('idle');
           this.network.sendPick(id, false, this.menu.name);
@@ -802,19 +914,21 @@ export class ArenaApp {
         this.stageChars.p2.root.visible = showP2;
         if (id === 'silva') {
           this.stageChars.combat.p1Archetype = 'silva';
-          void this.stageChars.p1.swapModel('assets/models/characters/p3_fate_knight_packed.glb');
+          this.requestModelPath('p1', 'assets/models/characters/p3_fate_knight_packed.glb');
         } else if (id === 'p1') {
           this.stageChars.combat.p1Archetype = 'paladin';
-          void this.stageChars.p1.swapModel('assets/models/characters/p1_paladin_packed.glb');
+          this.requestModelPath('p1', 'assets/models/characters/p1_paladin_packed.glb');
         } else {
-          void this.stageChars.setSlotArchetype('p2', 'brute');
+          this.requestArchetypeModel('p2', 'brute');
         }
         const rig = showP2 ? this.stageChars.p2 : this.stageChars.p1;
         rig.player.playState('idle');
       },
       onLock: (id) => {
         this.selectLocalLocked = true;
-        this.applyFighterPick(id);
+        void this.applyFighterPick(id).catch((error: unknown) => this.showModelLoadError(error, () => {
+          void this.applyFighterPick(id).catch((retryError: unknown) => this.showModelLoadError(retryError, () => void this.applyFighterPick(id)));
+        }));
         this.menu.setFighter(id);
         this.sound.unlock();
         this.sound.play('parry', 0.8);
@@ -828,47 +942,26 @@ export class ArenaApp {
       },
     });
 
-    // Preload ALL 3 character GLBs into memory on the select screen & warm up shaders!
-    const paths = [
-      'assets/models/characters/p1_paladin_packed.glb',
-      'assets/models/characters/p2_brute_packed.glb',
-      'assets/models/characters/p3_fate_knight_packed.glb',
-    ];
-    let doneCount = 0;
-    const byteTotals = new Map<string, { loaded: number; total: number }>();
-    this.charSelect.setLoadProgress(0.05, 'Preloading fighters…');
-    void Promise.all(
-      paths.map((p) =>
-        preloadCharacterGlb(p, import.meta.env.BASE_URL, (loaded, total) => {
-          byteTotals.set(p, { loaded, total });
-          let sumL = 0;
-          let sumT = 0;
-          for (const v of byteTotals.values()) {
-            sumL += v.loaded;
-            sumT += Math.max(v.total, v.loaded);
-          }
-          const frac = sumT > 0 ? (sumL / sumT) * 0.9 : (doneCount / paths.length) * 0.9;
-          this.charSelect?.setLoadProgress(frac, `Loading fighters… ${Math.round(frac * 100)}%`);
-        }).then(() => {
-          doneCount += 1;
-        }),
-      ),
-    )
-      .then(() => {
-        // Warm up GPU shaders before match starts so first hit/swap never stutters.
-        const activeScene = this.activeMap === 'frostspire' ? this.frostWorld.scene : this.warWorld.scene;
-        this.rendererHost.renderer.compile(activeScene, this.camera.camera);
-        this.localModelsReady = true;
-        this.charSelect?.setLoadProgress(1, 'Fighters ready!');
-        if (this.selectOnline) this.network.sendReady();
-        this.tryStartAfterSelect();
-      })
-      .catch(() => {
-        this.localModelsReady = true;
-        this.charSelect?.setLoadProgress(1);
-        if (this.selectOnline) this.network.sendReady();
-        this.tryStartAfterSelect();
+    this.charSelect.setLoadProgress(0.15, 'Loading both selected fighters…');
+    const load = this.stageChars.loadModels();
+    this.modelLoadPromise = load;
+    void load.then(() => {
+      this.rendererHost.renderer.compile(this.activeMap === 'frostspire' ? this.frostWorld.scene : this.warWorld.scene, this.camera.camera);
+      this.charSelect?.setLoadProgress(1, 'Fighters ready!');
+      this.modelLoadPromise = null;
+      if (this.selectOnline) this.network.sendReady();
+      this.tryStartAfterSelect();
+    }).catch((error: unknown) => {
+      this.modelLoadPromise = null;
+      this.charSelect?.setStatus('Fighter load failed. Retry or go back to the lobby.');
+      this.showModelLoadError(error, () => {
+        this.hideModelLoadError();
+        void this.stageChars.loadModels().then(() => {
+          this.charSelect?.setLoadProgress(1, 'Fighters ready!');
+          this.tryStartAfterSelect();
+        }).catch((retryError: unknown) => this.showModelLoadError(retryError, () => void this.openCharacterSelect(this.selectOnline)));
       });
+    });
   }
 
   private closeCharacterSelect(startMatch: boolean): void {
@@ -903,6 +996,7 @@ export class ArenaApp {
   }
 
   private resetMatch(): void {
+    this.debug.matchResetCount += 1;
     this.koWinner = null;
     this.koElapsed = 0;
     this.impactSlowTimer = 0;
@@ -920,6 +1014,9 @@ export class ArenaApp {
     this.stageChars.p2.root.visible = true;
     this.stageChars.combat.reset();
     this.stageChars.resetPositions();
+    if (!this.stageChars.modelsReady) {
+      throw new Error('Match reset blocked because one or both fighter models are not visible.');
+    }
     this.onlineSimTime = 0;
     this.smartCamera.reset();
   }
@@ -1049,6 +1146,9 @@ export class ArenaApp {
 
     const frostWorld = new ArenaWorld(rendererHost, camera, assetReport.assets);
     const warWorld = new WarArenaWorld();
+    // Share the baked PMREM environment map so metallic armor never reflects pitch black on Sundered Sanctum!
+    warWorld.scene.environment = frostWorld.scene.environment;
+    warWorld.scene.environmentIntensity = Math.max(0.75, initialPreset.envIntensity);
     const stageChars = new CharacterStage(ARENA_MAPS.frostspire);
 
     return new ArenaApp(elements, quality, rendererHost, camera, frostWorld, warWorld, stageChars, assetReport, reducedMotion);
@@ -1065,13 +1165,19 @@ export class ArenaApp {
       this.hud.setModelStatus('WebGL restored!');
       this.applyViewport(true);
     });
-    void this.stageChars.loadModels().then(() => {
+    this.modelLoadPromise = this.stageChars.loadModels();
+    void this.modelLoadPromise.then(() => {
       // Precompile shaders BEFORE first attack press to eliminate first-use stutter!
       const activeScene = this.activeMap === 'frostspire' ? this.frostWorld.scene : this.warWorld.scene;
       this.rendererHost.renderer.compile(activeScene, this.camera.camera);
       const a1 = this.stageChars.p1.audit;
-      this.hud.setModelStatus(`2P Ready (${a1.boneCount} bones, ${a1.clipNames.length} clips)`);
+      this.hud.setModelStatus(`Both fighters ready (${a1.boneCount} bones, ${a1.clipNames.length} clips)`);
       this.dev.updateAudit(a1);
+      if (this.stageChars.modelsReady) this.modelLoadPromise = null;
+    }).catch((error: unknown) => {
+      this.modelLoadPromise = null;
+      console.error('[Frostspire] Initial fighter model load failed; match start will retry.', error);
+      this.hud.setModelStatus('Fighter model load failed — press Play to retry');
     });
   }
 
@@ -1172,6 +1278,7 @@ export class ArenaApp {
   private applyPreset(preset: QualityPreset): void {
     this.frostWorld.applyQuality(preset);
     this.warWorld.applyQuality(preset);
+    this.warWorld.scene.environmentIntensity = Math.max(0.72, preset.envIntensity);
     this.rendererHost.postFX.setEnabled(preset.level !== 'low');
     this.hud.setQuality(preset);
     this.menu.setQuality(preset.level);
@@ -1484,6 +1591,11 @@ export class ArenaApp {
 
     this.cameraFeel.apply(this.camera.camera, rawDelta);
     const activeScene = this.activeMap === 'frostspire' ? this.frostWorld.scene : this.warWorld.scene;
+    this.debug.characters = {
+      p1Loaded: this.stageChars.p1.hasVisibleModel,
+      p2Loaded: this.stageChars.p2.hasVisibleModel,
+      bothReady: this.stageChars.modelsReady,
+    };
     this.rendererHost.render(activeScene, this.camera.camera, rawDelta);
 
     this.framesRendered += 1;
