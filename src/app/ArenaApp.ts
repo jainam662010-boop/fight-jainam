@@ -126,7 +126,7 @@ export class ArenaApp {
   private activeMap: MapId = 'frostspire';
   private sceneTime = 0;
   private introElapsed = 0;
-  private readonly introDuration = 2.2;
+  private readonly introDuration = 3.0;
   private introActive = true;
   private orbitYaw = 0;
   private orbitPitch = 0.34;
@@ -160,8 +160,17 @@ export class ArenaApp {
     this.introActive = false;
     this.introElapsed = this.introDuration;
     this.hud.setIntroActive(false);
-    this.applyCameraPose();
+    this.seedGameplayCamera();
   };
+
+  private seedGameplayCamera(): void {
+    const p1 = this.stageChars.p1.root.position;
+    const p2 = this.stageChars.p2.root.position;
+    this.smartCamera.seedPose(
+      this.camera.camera,
+      new Vector3((p1.x + p2.x) * 0.5, (p1.y + p2.y) * 0.5 + 1.45, (p1.z + p2.z) * 0.5),
+    );
+  }
   private readonly onSkipIntroKey = (event: KeyboardEvent): void => {
     this.sound.unlock();
     if (event.code === 'KeyC' && !this.introActive) {
@@ -777,15 +786,22 @@ export class ArenaApp {
 
   private async ensureModelsReady(): Promise<void> {
     if (this.stageChars.modelsReady) return;
-    let task = this.modelLoadPromise;
-    if (!task) {
-      task = this.stageChars.loadModels();
-      this.modelLoadPromise = task;
+    const pending = this.modelLoadPromise;
+    if (pending) {
+      try {
+        await pending;
+      } finally {
+        if (this.modelLoadPromise === pending) this.modelLoadPromise = null;
+      }
     }
-    try {
-      await task;
-    } finally {
-      if (this.modelLoadPromise === task) this.modelLoadPromise = null;
+    if (!this.stageChars.modelsReady) {
+      const task = this.stageChars.loadModels();
+      this.modelLoadPromise = task;
+      try {
+        await task;
+      } finally {
+        if (this.modelLoadPromise === task) this.modelLoadPromise = null;
+      }
     }
     if (!this.stageChars.modelsReady) throw new Error('Both fighter models did not become visible.');
   }
@@ -1346,9 +1362,9 @@ export class ArenaApp {
     if (this.impactSlowTimer > 0) this.impactSlowTimer = Math.max(0, this.impactSlowTimer - rawDelta);
     // Final-blow KO slow motion + crisp heavy-impact slow-mo pulse!
     const slowScale = this.koWinner
-      ? this.koElapsed < 2.6
+      ? this.koElapsed < 1.5
         ? 0.26
-        : 0.72
+        : 1.0
       : this.impactSlowTimer > 0
         ? 0.42
         : 1.0;
@@ -1574,8 +1590,7 @@ export class ArenaApp {
       } else {
         this.introActive = false;
         this.hud.setIntroActive(false);
-        this.smartCamera.reset();
-        this.applyCameraPose();
+        this.seedGameplayCamera();
       }
     } else if (this.koWinner) {
       // Final-blow low-angle hero orbit shot framing both fighters!
@@ -1583,13 +1598,17 @@ export class ArenaApp {
       const p2 = this.stageChars.p2.root.position;
       const mx = (p1.x + p2.x) * 0.5;
       const mz = (p1.z + p2.z) * 0.5;
-      const angle = 0.35 + Math.min(this.koElapsed * 0.26, 1.05);
-      const dist = 6.2;
+      const shotT = Math.min(1, this.koElapsed / 1.5);
+      const ease = shotT * shotT * (3 - 2 * shotT);
+      const baseAngle = this.activeMap === 'war-arena' ? Math.PI / 6 : 0.16;
+      const angle = baseAngle + (this.localPlayer === 'p2' ? Math.PI : 0) + ease * 0.42;
+      const dist = 10.5 - ease * 2.0;
+      const avgY = (p1.y + p2.y) * 0.5;
       this.camera.camera.position.lerp(
-        p1.clone().set(mx + Math.sin(angle) * dist, 1.85, mz + Math.cos(angle) * dist),
-        1 - Math.exp(-4.2 * Math.min(rawDelta, 0.1)),
+        p1.clone().set(mx + Math.sin(angle) * dist, avgY + 2.8, mz + Math.cos(angle) * dist),
+        1 - Math.exp(-5.2 * Math.min(rawDelta, 0.1)),
       );
-      this.camera.camera.lookAt(mx, 1.15, mz);
+      this.camera.camera.lookAt(mx, avgY + 1.28, mz);
     } else {
       // Side-on duel framing is the default; C toggles the original over-the-shoulder camera.
       const aspect = Math.max(1, this.viewportWidth || window.innerWidth) / Math.max(1, this.viewportHeight || window.innerHeight);
