@@ -31,6 +31,7 @@ export interface ArenaDebugState {
     fov: number;
     aspect: number;
   };
+  cameraMode: 'behind' | 'side';
   glRenderer: string;
   glVendor: string;
   glVersion: string;
@@ -77,6 +78,7 @@ export function createDebugState(initial: {
     pixelRatio: 1,
     viewport: { width: 0, height: 0, devicePixelRatio: 1 },
     camera: { x: 0, y: 0, z: 0, targetX: 0, targetY: 0, targetZ: 0, fov: 0, aspect: 0 },
+    cameraMode: 'side',
     glRenderer: initial.glRenderer,
     glVendor: initial.glVendor,
     glVersion: initial.glVersion,
