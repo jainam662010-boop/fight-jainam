@@ -78,10 +78,12 @@ export function createWorldMaterials(textures: WorldTextureSet): WorldMaterials 
   const snow = new MeshStandardMaterial({
     name: 'WindblownSnow',
     color: new Color('#ffffff'),
-    roughness: 0.96,
+    bumpMap: textures.stone,
+    bumpScale: 0.022,
+    roughness: 0.94,
     metalness: 0,
     vertexColors: true,
-    envMapIntensity: 0.18,
+    envMapIntensity: 0.22,
   });
 
   const ice = new MeshPhysicalMaterial({
@@ -89,13 +91,17 @@ export function createWorldMaterials(textures: WorldTextureSet): WorldMaterials 
     color: new Color('#e4f3fc'),
     map: textures.ice.map,
     roughnessMap: textures.ice.roughnessMap,
-    roughness: 0.68,
+    roughness: 0.62,
     bumpMap: textures.ice.bumpMap,
-    bumpScale: 0.068,
+    bumpScale: 0.072,
     metalness: 0.04,
-    clearcoat: 0.88,
-    clearcoatRoughness: 0.12,
-    envMapIntensity: 0.92,
+    ior: 1.31,
+    clearcoat: 0.9,
+    clearcoatRoughness: 0.1,
+    sheen: 0.45,
+    sheenColor: new Color('#a6e5ff'),
+    sheenRoughness: 0.34,
+    envMapIntensity: 0.96,
   });
 
   const iceEdge = new MeshStandardMaterial({

@@ -8,6 +8,7 @@ import type { ArenaCamera } from '../camera/ArenaCamera';
 import { LightingRig } from '../lighting/LightingRig';
 import type { QualityPreset } from '../quality/presets';
 import { createEnvironmentMap, type EnvironmentMap } from '../rendering/Environment';
+import { ArenaVisualFX } from '../rendering/ArenaVisualFX';
 import type { RendererHost } from '../rendering/RendererHost';
 import { buildIceField, type IceField } from './IceField';
 import { buildFrostspireDetails, type FrostspireDetails } from './FrostspireDetails';
@@ -32,6 +33,7 @@ export class ArenaWorld {
   readonly ruins: RuinLayoutResult;
   readonly mountains: Group;
   readonly details: FrostspireDetails;
+  readonly visualFX: ArenaVisualFX;
 
   private readonly environment: EnvironmentMap;
   private readonly maxAnisotropy: number;
@@ -70,6 +72,9 @@ export class ArenaWorld {
     this.details = buildFrostspireDetails(this.materials);
     this.scene.add(this.details.group);
 
+    this.visualFX = new ArenaVisualFX(this.ice.top);
+    this.scene.add(this.visualFX.group);
+
     this.atmosphere = new Atmosphere(this.scene, this.materials);
 
     this.collectDetailMeshes();
@@ -91,6 +96,18 @@ export class ArenaWorld {
       });
       this.blenderMapGroup = root;
       this.scene.add(root);
+      // Blender-authored showcase corner sits beyond the playable ice and acts
+      // as a textured focal landmark in the arena background.
+      const corner = await loader.loadAsync(resolveAssetUrl('assets/models/ruins/frostspire_beauty_corner.glb'));
+      corner.scene.name = 'frostspire-beauty-corner';
+      corner.scene.position.set(0, 0.06, -12.0);
+      corner.scene.traverse((obj) => {
+        if (obj instanceof Mesh) {
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+        }
+      });
+      this.scene.add(corner.scene);
     } catch {
       // Keep original procedural Frostspire Pass untouched if GLB fails to load.
     }
@@ -121,14 +138,17 @@ export class ArenaWorld {
     this.lighting.applyQuality(preset);
     this.atmosphere.applyQuality(preset);
     this.details.setShadowsEnabled(preset.shadows.enabled);
+    this.visualFX.applyQuality(preset);
   }
 
   update(time: number, delta: number): void {
     this.atmosphere.update(time, delta);
     this.details.update(time);
+    this.visualFX.update(time);
   }
 
   dispose(): void {
+    this.visualFX.dispose();
     this.details.dispose();
     if (this.blenderMapGroup) {
       this.scene.remove(this.blenderMapGroup);

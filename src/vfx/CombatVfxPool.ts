@@ -62,11 +62,15 @@ function makeRingMat(): ShaderMaterial {
         vec2 p = vUv - 0.5;
         float r = length(p) * 2.0;
         float ang = atan(p.y, p.x);
-        float n = vnoise(vec2(ang * 4.0 + uTime * 3.0, r * 6.0 - uTime * 4.0));
-        float band = smoothstep(0.54, 0.84, r) * smoothstep(1.02, 0.82, r);
+        float n = vnoise(vec2(ang * 5.5 + uTime * 1.8, r * 8.0 - uTime * 2.4));
+        float grain = vnoise(vec2(ang * 13.0 - uTime * 2.2, r * 19.0 + uTime));
+        float edgeJitter = (n - 0.5) * 0.16 + (grain - 0.5) * 0.075;
+        float warpedR = r + edgeJitter;
+        float band = smoothstep(0.57, 0.77, warpedR) * (1.0 - smoothstep(0.86, 1.04, warpedR));
+        float brokenEdge = smoothstep(0.16, 0.72, grain + n * 0.24);
         float dissolve = smoothstep(uProgress * 0.82, uProgress * 0.82 + 0.25, n + 0.24);
-        vec3 col = mix(uColorB, uColorA, smoothstep(0.65, 0.92, r)) * (1.3 + n * 0.5);
-        float alpha = band * dissolve * uOpacity;
+        vec3 col = mix(uColorB, uColorA, smoothstep(0.68, 0.96, warpedR)) * (0.95 + n * 0.42);
+        float alpha = band * brokenEdge * dissolve * uOpacity * 0.78;
         if (alpha < 0.01) discard;
         gl_FragColor = vec4(col, alpha);
       }
@@ -102,9 +106,11 @@ function makeSlashMat(): ShaderMaterial {
       ${NOISE_GLSL}
       void main() {
         float n = vnoise(vec2(vUv.x * 7.0 + uTime * 5.0, vUv.y * 7.0));
-        float sweep = smoothstep(uProgress * 0.72, uProgress * 0.72 + 0.26, vUv.x + (n - 0.5) * 0.22);
-        vec3 col = mix(uColorB, uColorA, vUv.y) * 1.45;
-        float alpha = (1.0 - uProgress) * sweep * smoothstep(0.18, 0.82, n + 0.35);
+        float grain = vnoise(vec2(vUv.x * 17.0 - uTime * 3.0, vUv.y * 13.0));
+        float sweep = smoothstep(uProgress * 0.72, uProgress * 0.72 + 0.26, vUv.x + (n - 0.5) * 0.34);
+        float edge = smoothstep(0.15, 0.74, n * 0.72 + grain * 0.52);
+        vec3 col = mix(uColorB, uColorA, vUv.y) * (1.02 + n * 0.36);
+        float alpha = (1.0 - uProgress) * sweep * edge * 0.82;
         if (alpha < 0.01) discard;
         gl_FragColor = vec4(col, alpha);
       }

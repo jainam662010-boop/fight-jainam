@@ -2,6 +2,7 @@ import { Group } from 'three';
 import { isInsideArena, type ArenaDefinition } from '../arena/config';
 import type { MapId } from '../arena/maps';
 import { CombatSystem, type FighterStats } from '../combat/CombatSystem';
+import { DEFAULT_FIGHTER_MIN_DISTANCE, separateFighters } from '../core/fighterCollision';
 import type { PlayerInputCommand } from '../core/InputCommand';
 import { GuestPredictor, RemoteInterpolator } from '../core/NetReconciler';
 import type { FighterArchetype, FighterSimSnapshot, MatchSimSnapshot } from '../core/SimulationState';
@@ -126,6 +127,16 @@ export class CharacterStage {
   /** Advance local P2 guest prediction by one fixed 60 Hz tick. */
   predictGuestStep(cmd: PlayerInputCommand, dt: number): void {
     this.guestPredictor.predict(cmd, dt, (x, z) => this.clampToArena(x, z));
+    const sep = separateFighters(
+      { x: this.p1.locomotion.x, z: this.p1.locomotion.z },
+      { x: this.guestPredictor.state.x, z: this.guestPredictor.state.z },
+      DEFAULT_FIGHTER_MIN_DISTANCE,
+      (x, z) => this.clampToArena(x, z),
+    );
+    if (sep.separated) {
+      this.guestPredictor.state.x = sep.b.x;
+      this.guestPredictor.state.z = sep.b.z;
+    }
   }
 
   /** Reconcile newly received host snapshot against guest pending inputs and buffer opponent pose. */
@@ -245,7 +256,9 @@ export class CharacterStage {
       }
       if (cmd.power) {
         rig.facePoint(foeRig.locomotion.x, foeRig.locomotion.z);
-        if (this.combat.triggerPowerBurst(slot, rig, foeRig, this.arena.ice.topY)) this.recordMove(slot, 'power');
+        if (this.combat.triggerPowerBurst(slot, rig, foeRig, this.arena.ice.topY)) {
+          this.recordMove(slot, 'power');
+        }
       }
       if (cmd.roll && this.combat.notifyDodge(slot)) {
         rig.triggerMove('dodge');
@@ -276,6 +289,21 @@ export class CharacterStage {
     const y = this.arena.ice.topY;
     const p1Snap = this.p1.update({ moveX: p1Cmd.moveX, moveZ: p1Cmd.moveZ, run: p1Cmd.run }, y, time, dt, clamp);
     const p2Snap = this.p2.update({ moveX: p2Cmd.moveX, moveZ: p2Cmd.moveZ, run: p2Cmd.run }, y, time, dt, clamp);
+    // Keep a circular body-radius gap so fighters never walk inside or coincide with each other.
+    const sep = separateFighters(
+      { x: this.p1.locomotion.x, z: this.p1.locomotion.z },
+      { x: this.p2.locomotion.x, z: this.p2.locomotion.z },
+      DEFAULT_FIGHTER_MIN_DISTANCE,
+      clamp,
+    );
+    if (sep.separated) {
+      this.p1.locomotion.x = sep.a.x;
+      this.p1.locomotion.z = sep.a.z;
+      this.p2.locomotion.x = sep.b.x;
+      this.p2.locomotion.z = sep.b.z;
+      this.p1.root.position.set(sep.a.x, y, sep.a.z);
+      this.p2.root.position.set(sep.b.x, y, sep.b.z);
+    }
     this.combat.update(dt, this.p1, this.p2);
 
     this.lastP1Snap = p1Snap;

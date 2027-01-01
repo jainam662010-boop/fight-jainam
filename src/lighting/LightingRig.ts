@@ -30,9 +30,9 @@ export class LightingRig {
     this.sun.shadow.camera.bottom = -24;
     this.sun.shadow.camera.near = 2;
     this.sun.shadow.camera.far = 88;
-    this.sun.shadow.bias = -0.0005;
-    this.sun.shadow.normalBias = 0.045;
-    this.sun.shadow.radius = 2.6;
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.04;
+    this.sun.shadow.radius = 3.2;
     this.sun.shadow.camera.updateProjectionMatrix();
 
     // Warm golden back-rim separates dark steel armor silhouettes from the cold mist backdrop.

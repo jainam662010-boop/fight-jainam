@@ -17,6 +17,9 @@ export class SmartArenaCamera {
   private mode: CameraMode = 'behind';
   private currentYaw = 0;
   private initialized = false;
+  private powerCineTimer = 0;
+  private powerCineDuration = 0.72;
+  private powerCineCaster: LocalCameraSide = 'p1';
 
   setLocalSide(side: LocalCameraSide): void {
     this.localSide = side;
@@ -45,6 +48,18 @@ export class SmartArenaCamera {
 
   reset(): void {
     this.initialized = false;
+    this.powerCineTimer = 0;
+  }
+
+  /** Brief heroic low-angle push-in on signature power uses (visual only; never blocks controls!). */
+  triggerPowerCinematic(caster: LocalCameraSide, duration = 0.72): void {
+    this.powerCineCaster = caster;
+    this.powerCineDuration = Math.max(0.25, duration);
+    this.powerCineTimer = this.powerCineDuration;
+  }
+
+  get isPowerCinematicActive(): boolean {
+    return this.powerCineTimer > 0;
   }
 
   update(
@@ -56,6 +71,44 @@ export class SmartArenaCamera {
     dt: number,
   ): void {
     const safeAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : 16 / 9;
+
+    // Power-use heroic low-angle push-in (purely visual; smoothly returns to normal combat view).
+    if (this.powerCineTimer > 0) {
+      this.powerCineTimer = Math.max(0, this.powerCineTimer - Math.min(dt, 0.1));
+      const caster = this.powerCineCaster === 'p1' ? p1Pos : p2Pos;
+      const foe = this.powerCineCaster === 'p1' ? p2Pos : p1Pos;
+      const dx = foe.x - caster.x;
+      const dz = foe.z - caster.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const fx = dx / len;
+      const fz = dz / len;
+      const rx = -fz;
+      const rz = fx;
+      const phase = 1 - this.powerCineTimer / this.powerCineDuration;
+      const arc = Math.sin(phase * Math.PI) * 1.1;
+      const dist = safeAspect < 1 ? 4.8 : 4.1;
+      this.desiredPos.set(
+        caster.x - fx * dist + rx * (1.85 + arc),
+        caster.y + 1.55,
+        caster.z - fz * dist + rz * (1.85 + arc),
+      );
+      const maxR = mapId === 'war-arena' ? 11.4 : 15.8;
+      const pr = Math.hypot(this.desiredPos.x, this.desiredPos.z);
+      if (pr > maxR) {
+        this.desiredPos.x = (this.desiredPos.x / pr) * maxR;
+        this.desiredPos.z = (this.desiredPos.z / pr) * maxR;
+      }
+      this.desiredTarget.set(
+        caster.x * 0.72 + foe.x * 0.28,
+        caster.y + 1.32,
+        caster.z * 0.72 + foe.z * 0.28,
+      );
+      const k = 1 - Math.exp(-9.5 * Math.min(dt, 0.1));
+      this.target.lerp(this.desiredTarget, k);
+      camera.position.lerp(this.desiredPos, k);
+      camera.lookAt(this.target);
+      return;
+    }
 
     if (this.mode === 'behind') {
       const me = this.localSide === 'p1' ? p1Pos : p2Pos;

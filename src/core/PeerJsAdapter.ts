@@ -409,7 +409,7 @@ export class PeerJsAdapter implements GameNetworkAdapter {
           this.log(`SELECTED PAIR (${mode}): local=${lType} remote=${rType} proto=${proto} ping=${pingText}`);
           this.emitStatus('connected', `Connected (${mode}) · ${pingText}`);
         })
-        .catch(() => {});
+        .catch(() => { });
     };
 
     conn.on('open', () => {
@@ -482,7 +482,7 @@ export class PeerJsAdapter implements GameNetworkAdapter {
                 this.log(`stats failed pair proto=${String((s as Record<string, unknown>).protocol ?? '?')}`);
               }
             });
-          }).catch(() => {});
+          }).catch(() => { });
           this.emitStatus(
             'error',
             'Blocked by carrier NAT / firewall (5G ↔ Wi-Fi). Connect both devices to the same Wi-Fi/hotspot, or add a TURN relay.',

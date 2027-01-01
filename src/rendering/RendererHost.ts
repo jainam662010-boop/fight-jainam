@@ -1,11 +1,12 @@
 import {
   ACESFilmicToneMapping,
-  PCFShadowMap,
+  PCFSoftShadowMap,
   SRGBColorSpace,
   WebGLRenderer,
   type Camera,
   type Scene,
 } from 'three';
+import { PostFX } from './PostFX';
 
 export class WebGLUnavailableError extends Error {
   constructor(cause?: unknown) {
@@ -43,6 +44,7 @@ export class RendererHost {
   readonly renderer: WebGLRenderer;
   readonly canvas: HTMLCanvasElement;
   readonly antialias: boolean;
+  readonly postFX: PostFX;
 
   constructor(canvas: HTMLCanvasElement, options: RendererOptions) {
     this.canvas = canvas;
@@ -65,8 +67,9 @@ export class RendererHost {
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = PCFShadowMap;
+    this.renderer.shadowMap.type = PCFSoftShadowMap;
     this.renderer.setClearColor('#abc6dc', 1);
+    this.postFX = new PostFX(this.renderer);
   }
 
   setViewport(width: number, height: number, pixelRatio: number): void {
@@ -74,10 +77,11 @@ export class RendererHost {
     const safeHeight = Math.max(1, Math.floor(height));
     this.renderer.setPixelRatio(pixelRatio);
     this.renderer.setSize(safeWidth, safeHeight, false);
+    this.postFX.setViewport(safeWidth, safeHeight, pixelRatio);
   }
 
-  render(scene: Scene, camera: Camera): void {
-    this.renderer.render(scene, camera);
+  render(scene: Scene, camera: Camera, dt = 1 / 60): void {
+    this.postFX.render(scene, camera, dt);
   }
 
   get maxAnisotropy(): number {
@@ -110,6 +114,7 @@ export class RendererHost {
   }
 
   dispose(): void {
+    this.postFX.dispose();
     this.renderer.dispose();
   }
 }

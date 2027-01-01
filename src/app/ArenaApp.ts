@@ -403,10 +403,15 @@ export class ArenaApp {
       this.sound.unlock();
       if (ev.kind === 'earthshatter') {
         this.sound.play('earthshatter_charge', 0.92);
+        this.smartCamera.triggerPowerCinematic(this.localPlayer, 0.65);
+        this.rendererHost.postFX.kickBlur(0.32);
       } else if (ev.kind === 'bolt') {
         this.sound.play('bolt_charge', 0.88);
+        this.rendererHost.postFX.kickBlur(0.24);
       } else if (ev.kind === 'ankh') {
         this.sound.play('ankh_charge', 0.88);
+        this.smartCamera.triggerPowerCinematic(this.localPlayer, 0.52);
+        this.rendererHost.postFX.kickBlur(0.26);
       }
     };
     this.stageChars.combat.onImpact = (ev) => {
@@ -418,6 +423,8 @@ export class ArenaApp {
         this.impactSlowTimer = Math.max(this.impactSlowTimer, 0.2);
         this.cameraFeel.shake(0.95);
         this.cameraFeel.punch(6.2);
+        this.smartCamera.triggerPowerCinematic(this.localPlayer, 0.62);
+        this.rendererHost.postFX.kickBlur(0.68);
     // Remove old square/dot bursts on parry/pulse/slash/bolt — CombatVfxPool drives shaped 3D shards & rings!
       } else if (ev.kind === 'parry') {
         this.sound.play('parry', 0.96);
@@ -436,21 +443,29 @@ export class ArenaApp {
         this.impactSlowTimer = 0.18;
         this.cameraFeel.shake(0.72);
         this.cameraFeel.punch(4.5);
+        this.smartCamera.triggerPowerCinematic(this.localPlayer, 0.65);
+        this.rendererHost.postFX.kickBlur(0.58);
       } else if (ev.kind === 'roar') {
         this.sound.play('roar', 0.98);
         this.hitStop.hit(0.08);
         this.cameraFeel.shake(0.76);
         this.cameraFeel.punch(4.8);
+        this.smartCamera.triggerPowerCinematic(this.localPlayer, 0.72);
+        this.rendererHost.postFX.kickBlur(0.62);
       } else if (ev.kind === 'aegis') {
         this.sound.play('aegis', 0.95);
         this.hitStop.hit(0.08);
         this.cameraFeel.shake(0.65);
         this.cameraFeel.punch(4.2);
+        this.smartCamera.triggerPowerCinematic(this.localPlayer, 0.72);
+        this.rendererHost.postFX.kickBlur(0.56);
       } else if (ev.kind === 'frost_surge') {
         this.sound.play('frost_surge', 0.95);
         this.hitStop.hit(0.08);
         this.cameraFeel.shake(0.65);
         this.cameraFeel.punch(4.2);
+        this.smartCamera.triggerPowerCinematic(this.localPlayer, 0.72);
+        this.rendererHost.postFX.kickBlur(0.56);
       } else if (ev.kind === 'silva_slash') {
         this.sound.play('silva_slash', 0.88);
         this.hitStop.hit(0.06);
@@ -491,13 +506,19 @@ export class ArenaApp {
       if (move === 'heavy') {
         this.sound.play('earthshatter', 0.9);
         this.cameraFeel.shake(0.75);
+        this.smartCamera.triggerPowerCinematic(_slot, 0.62);
+        this.rendererHost.postFX.kickBlur(0.58);
       } else if (move === 'pulse') {
         this.sound.play('pulse', 0.9);
         this.cameraFeel.shake(0.65);
+        this.smartCamera.triggerPowerCinematic(_slot, 0.65);
+        this.rendererHost.postFX.kickBlur(0.52);
       } else if (move === 'power') {
         const arch = _slot === 'p2' ? this.stageChars.p2Archetype : this.stageChars.combat.p1Archetype;
         this.sound.play(arch === 'brute' ? 'roar' : arch === 'silva' ? 'aegis' : 'frost_surge', 0.92);
         this.cameraFeel.shake(0.6);
+        this.smartCamera.triggerPowerCinematic(_slot, 0.72);
+        this.rendererHost.postFX.kickBlur(0.56);
       } else if (move === 'cast_bolt') {
         const arch = _slot === 'p2' ? this.stageChars.p2Archetype : this.stageChars.combat.p1Archetype;
         this.sound.play(arch === 'silva' ? 'ankh_cast' : 'bolt_cast', 0.84);
@@ -1151,6 +1172,7 @@ export class ArenaApp {
   private applyPreset(preset: QualityPreset): void {
     this.frostWorld.applyQuality(preset);
     this.warWorld.applyQuality(preset);
+    this.rendererHost.postFX.setEnabled(preset.level !== 'low');
     this.hud.setQuality(preset);
     this.menu.setQuality(preset.level);
     document.documentElement.dataset.quality = preset.level;
@@ -1176,6 +1198,7 @@ export class ArenaApp {
     this.viewportWidth = width;
     this.viewportHeight = height;
     const applied = fitRenderer(this.rendererHost.renderer, this.camera.camera, width, height, dprQuality);
+    this.rendererHost.postFX.setViewport(width, height, applied);
     this.appliedPixelRatio = applied;
     this.applyCameraPose();
 
@@ -1227,7 +1250,7 @@ export class ArenaApp {
     const simDt = isOnline ? delta : visualDt;
     if (this.koWinner) this.koElapsed += rawDelta;
     this.updateCountdown(rawDelta);
-    const cineActive = Boolean(this.koWinner) || (this.introActive && !this.reducedMotion);
+    const cineActive = Boolean(this.koWinner) || this.smartCamera.isPowerCinematicActive || (this.introActive && !this.reducedMotion);
     this.cineTop.classList.toggle('is-active', cineActive);
     this.cineBot.classList.toggle('is-active', cineActive);
     this.cameraFeel.restore(this.camera.camera);
@@ -1461,7 +1484,7 @@ export class ArenaApp {
 
     this.cameraFeel.apply(this.camera.camera, rawDelta);
     const activeScene = this.activeMap === 'frostspire' ? this.frostWorld.scene : this.warWorld.scene;
-    this.rendererHost.render(activeScene, this.camera.camera);
+    this.rendererHost.render(activeScene, this.camera.camera, rawDelta);
 
     this.framesRendered += 1;
     this.debug.framesRendered = this.framesRendered;
