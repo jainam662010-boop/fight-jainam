@@ -371,17 +371,17 @@ export class WarArenaWorld {
 
   constructor() {
     this.scene.name = 'circular-war-arena';
-    this.scene.background = new Color('#1d1e24');
-    this.scene.fog = new Fog('#232229', 30, 88);
+    this.scene.background = new Color('#4a5468');
+    this.scene.fog = new Fog('#535c70', 38, 115);
 
     this.root.name = 'war-arena-root';
     this.scene.add(this.root);
 
-    // Lighting rig: warm dusk key + cool moonlight rim + ambient bounce
-    const hemi = new HemisphereLight('#9db4d6', '#3d2c24', 0.92);
+    // Lighting rig: bright golden-hour / twilight key + strong sky bounce + cool rim so fighters read clearly!
+    const hemi = new HemisphereLight('#d6e6ff', '#8a6c54', 1.65);
     this.scene.add(hemi);
 
-    this.sun = new DirectionalLight('#ffdeb2', 2.4);
+    this.sun = new DirectionalLight('#ffe4bc', 3.4);
     this.sun.position.set(16, 28, 18);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1024, 1024);
@@ -391,10 +391,12 @@ export class WarArenaWorld {
     this.sun.shadow.camera.bottom = -22;
     this.sun.shadow.camera.near = 4;
     this.sun.shadow.camera.far = 70;
-    this.sun.shadow.bias = -0.0005;
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.04;
+    this.sun.shadow.radius = 3.0;
     this.scene.add(this.sun);
 
-    const rim = new DirectionalLight('#7ca8e8', 0.85);
+    const rim = new DirectionalLight('#9dc6ff', 1.65);
     rim.position.set(-18, 16, -20);
     this.scene.add(rim);
 
@@ -417,25 +419,28 @@ export class WarArenaWorld {
     );
 
     const matStone = new MeshStandardMaterial({
+      color: '#cfd4d8',
       map: stoneMaps.map,
       bumpMap: stoneMaps.bumpMap,
       bumpScale: 0.045,
-      roughness: 0.88,
-      metalness: 0.08,
+      roughness: 0.84,
+      metalness: 0.06,
     });
     const matCol = new MeshStandardMaterial({
+      color: '#d4d8dc',
       map: colMaps.map,
       bumpMap: colMaps.bumpMap,
       bumpScale: 0.04,
-      roughness: 0.82,
-      metalness: 0.1,
+      roughness: 0.8,
+      metalness: 0.08,
     });
     const matFloor = new MeshStandardMaterial({
+      color: '#dde0dc',
       map: floorMaps.map,
       bumpMap: floorMaps.bumpMap,
       bumpScale: 0.04,
-      roughness: 0.84,
-      metalness: 0.1,
+      roughness: 0.8,
+      metalness: 0.08,
     });
     const matBronze = new MeshStandardMaterial({
       color: '#b8945e',
@@ -465,16 +470,16 @@ export class WarArenaWorld {
       map: sealMaps.map,
       emissive: new Color('#ffcf75'),
       emissiveMap: sealMaps.emissiveMap,
-      emissiveIntensity: 1.55,
-      roughness: 0.48,
-      metalness: 0.28,
+      emissiveIntensity: 1.9,
+      roughness: 0.44,
+      metalness: 0.25,
     });
     this.runnelMaterial = new MeshStandardMaterial({
-      color: '#2c343b',
+      color: '#3c4854',
       emissive: new Color('#7ce6ff'),
-      emissiveIntensity: 0.72,
-      roughness: 0.38,
-      metalness: 0.65,
+      emissiveIntensity: 1.05,
+      roughness: 0.35,
+      metalness: 0.6,
     });
     this.ownedMaterials.push(
       matStone,
@@ -535,10 +540,10 @@ export class WarArenaWorld {
         add(sg, new BoxGeometry(2.5, 0.22, 1.65), matBronze, 0, 1.58, outerR - 0.45);
         add(sg, new CylinderGeometry(0.76, 0.46, 0.56, 10), matIron, 0, 1.94, outerR - 0.45);
         add(sg, new ConeGeometry(0.54, 0.82, 7), matFlame, 0, 2.52, outerR - 0.45);
-        const pl = new PointLight('#ff9b3d', 2.0, 11, 1.8);
+        const pl = new PointLight('#ff9b3d', 5.0, 16, 1.5);
         pl.position.set(0, 2.8, outerR - 0.45);
         sg.add(pl);
-        this.flickerLights.push({ light: pl, base: 2.0, phase: s * 1.3 });
+        this.flickerLights.push({ light: pl, base: 5.0, phase: s * 1.3 });
       } else {
         const h = 0.85 + ((s * 7) % 5) * 0.22;
         const len = 3.6 + (s % 2) * 0.65;
@@ -624,10 +629,10 @@ export class WarArenaWorld {
       add(pg, new ConeGeometry(0.76, 1.25, 7), matFlame, 0, bY + 1.32, colDist);
       add(pg, new ConeGeometry(0.38, 0.78, 7), matFlameCore, 0, bY + 1.18, colDist);
 
-      const bl = new PointLight('#ffaa44', 3.4, 16, 1.7);
+      const bl = new PointLight('#ffaa44', 8.5, 22, 1.45);
       bl.position.set(0, bY + 1.65, colDist);
       pg.add(bl);
-      this.flickerLights.push({ light: bl, base: 3.4, phase: i * 1.1 });
+      this.flickerLights.push({ light: bl, base: 8.5, phase: i * 1.1 });
 
       pillarTops.push(new Vector3(Math.sin(angle) * colDist, bY + 1.25, Math.cos(angle) * colDist));
 

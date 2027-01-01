@@ -48,12 +48,13 @@ const GRADE_BLUR_SHADER = {
       vec3 highlightTint = vec3(1.06, 1.01, 0.93);
       col *= mix(shadowTint, highlightTint, smoothstep(0.18, 0.82, luma));
 
-      // Gentle cinematic contrast S-curve
-      col = mix(col, smoothstep(0.0, 1.0, col), 0.22);
+      // Gentle cinematic contrast S-curve + slight midtone lift so dark stone stays readable
+      col *= 1.04;
+      col = mix(col, smoothstep(0.0, 1.0, col), 0.10);
 
       // Subtle atmospheric vignette
       float d = length(dir * vec2(1.12, 1.0));
-      float vig = 1.0 - smoothstep(0.54, 0.98, d) * 0.30;
+      float vig = 1.0 - smoothstep(0.58, 1.0, d) * 0.18;
       col *= vig;
 
       // Anti-banding film grain dither (barely perceptible)
