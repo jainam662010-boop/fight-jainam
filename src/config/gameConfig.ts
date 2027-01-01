@@ -54,6 +54,7 @@ export interface CharacterConfig {
 }
 
 export const COMBAT_TIMINGS = {
+  minimumRoundSeconds: 60,
   perfectGuardWindow: 0.15,
   dodgeIFrameWindow: 0.22,
   inputBufferWindow: 0.15,
@@ -87,9 +88,9 @@ export const GAME_CHARACTERS: Readonly<Record<PlayerId, CharacterConfig>> = {
     targetHeight: 2.35,
     walkSpeed: 1.25,
     runSpeed: 3.80,
-    acceleration: 11.5,
-    deceleration: 14.0,
-    turnRateRad: 7.5,
+    acceleration: 8.0,
+    deceleration: 9.0,
+    turnRateRad: 6.4,
     accentColor: '#6be0ff',
     keys: {
       up: ['KeyW'],
@@ -125,10 +126,10 @@ export const GAME_CHARACTERS: Readonly<Record<PlayerId, CharacterConfig>> = {
     dodgeStaminaCost: 18,
     targetHeight: 2.55,
     walkSpeed: 2.65,
-    runSpeed: 5.90,
-    acceleration: 20.0,
-    deceleration: 18.0,
-    turnRateRad: 15.0,
+    runSpeed: 4.80,
+    acceleration: 9.0,
+    deceleration: 9.5,
+    turnRateRad: 6.8,
     accentColor: '#ffaa44',
     keys: {
       up: ['ArrowUp'],

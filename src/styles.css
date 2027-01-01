@@ -1755,6 +1755,35 @@ body {
   cursor: pointer;
 }
 
+.chud-round-clock {
+  position: fixed;
+  top: 62px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(226, 236, 245, 0.9);
+  background: rgba(10, 16, 25, 0.72);
+  border: 1px solid rgba(180, 202, 222, 0.2);
+  border-radius: 999px;
+  padding: 4px 10px;
+  white-space: nowrap;
+  font: 700 9px/1.2 system-ui, sans-serif;
+  letter-spacing: 0.1em;
+}
+
+.chud-controls-hint {
+  position: fixed;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: calc(72px + env(safe-area-inset-bottom));
+  color: rgba(230, 238, 247, 0.82);
+  background: rgba(10, 16, 25, 0.58);
+  border: 1px solid rgba(180, 202, 222, 0.16);
+  border-radius: 6px;
+  padding: 6px 9px;
+  font: 700 9px/1.2 system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
 .fighter-card {
   cursor: pointer;
   color: #edf6ff;
@@ -1769,6 +1798,7 @@ body {
 }
 
 @media (pointer: coarse), (max-width: 960px), (max-height: 500px) {
+  .chud-controls-hint { display: none; }
   .combat-hud {
     width: min(560px, calc(100vw - 110px)) !important;
     left: calc(12px + env(safe-area-inset-left, 0px)) !important;

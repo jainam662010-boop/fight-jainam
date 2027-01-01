@@ -22,6 +22,8 @@ export class CombatHud {
   private readonly p1Portrait: HTMLDivElement;
   private readonly p2Portrait: HTMLDivElement;
   private readonly resetBtn: HTMLButtonElement;
+  private readonly roundClock: HTMLDivElement;
+  private readonly controlsHint: HTMLDivElement;
   private localPlayer: 'p1' | 'p2' = 'p1';
   private p1Label = 'Paladin';
   private leftTrailPct = 100;
@@ -48,6 +50,7 @@ export class CombatHud {
       </div>
 
       <button data-reset-match type="button" class="chud-reset">Reset</button>
+      <div data-round-clock class="chud-round-clock">MIN 1:00 · 1:00 TO FINAL BLOW</div>
 
       <div class="chud-card chud-card--p2">
         <div class="chud-body">
@@ -81,10 +84,15 @@ export class CombatHud {
     this.p1Portrait = this.root.querySelector('[data-left-portrait]')!;
     this.p2Portrait = this.root.querySelector('[data-right-portrait]')!;
     this.resetBtn = this.root.querySelector('[data-reset-match]')!;
+    this.roundClock = this.root.querySelector('[data-round-clock]')!;
+    this.controlsHint = document.createElement('div');
+    this.controlsHint.className = 'chud-controls-hint';
+    this.controlsHint.textContent = 'MOVE WASD · RUN SHIFT · STRIKE F · GUARD G · POWER Q · DODGE SPACE';
     this.resetBtn.addEventListener('click', onReset);
     this.refreshPortraits();
 
     parent.appendChild(this.root);
+    parent.appendChild(this.controlsHint);
   }
 
   private portraitSvg(kind: string): string {
@@ -127,9 +135,16 @@ export class CombatHud {
       this.p2Name.textContent = `${this.p1Label} · Rival`;
     }
     this.refreshPortraits();
+    this.controlsHint.textContent = side === 'p1'
+      ? 'MOVE WASD · RUN SHIFT · STRIKE F · GUARD G · POWER Q · DODGE SPACE'
+      : 'MOVE ARROWS · RUN RSHIFT · STRIKE J · PULSE K · GUARD O · POWER E · DODGE ENTER';
   }
 
-  update(p1: FighterStats, p2: FighterStats): void {
+  update(p1: FighterStats, p2: FighterStats, elapsedSeconds = 0): void {
+    const remaining = Math.max(0, Math.ceil(60 - elapsedSeconds));
+    this.roundClock.textContent = remaining > 0
+      ? `MIN 1:00 · FINAL BLOW IN ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`
+      : `FINAL · ${Math.floor(elapsedSeconds / 60)}:${String(Math.floor(elapsedSeconds % 60)).padStart(2, '0')}`;
     const me = this.localPlayer === 'p1' ? p1 : p2;
     const foe = this.localPlayer === 'p1' ? p2 : p1;
     const lPct = Math.max(0, (me.hp / me.maxHp) * 100);
@@ -153,5 +168,6 @@ export class CombatHud {
 
   dispose(): void {
     this.root.remove();
+    this.controlsHint.remove();
   }
 }

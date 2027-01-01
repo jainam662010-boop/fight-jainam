@@ -135,7 +135,9 @@ export class SmartArenaCamera {
     const span = separation + 2.4;
     const fitDistance = span / Math.max(0.2, horizontalHalfTangent * 2) * 1.08;
     const dist = Math.max(7.0, Math.min(mapId === 'war-arena' ? 22 : 24, fitDistance));
-    const targetY = 1.2;
+    // Arena 2's floor is raised; aim relative to the fighters' ground height
+    // so their heads stay clear of the HUD in both desktop and wide-phone views.
+    const targetY = (p1Pos.y + p2Pos.y) * 0.5 + 1.2;
     const height = targetY + Math.tan((12 * Math.PI) / 180) * dist;
     const az = 0;
     this.smoothYaw(az, dt);

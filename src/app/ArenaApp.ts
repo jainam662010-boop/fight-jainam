@@ -1414,7 +1414,7 @@ export class ArenaApp {
           }
           const guestVisualDt = rawDelta * slowScale;
           this.stageChars.applyRemoteSnapshot(this.latestRemoteSnapshot, guestVisualDt);
-          this.combatHud.update(this.stageChars.combat.p1, this.stageChars.combat.p2);
+          this.combatHud.update(this.stageChars.combat.p1, this.stageChars.combat.p2, this.stageChars.combat.elapsedSeconds);
         }
       } else {
         this.simClock.advance(simDt, (fixedDt, tick) => {
@@ -1458,7 +1458,13 @@ export class ArenaApp {
             p2Cmd = createEmptyCommand();
           }
           this.onlineSimTime += fixedDt;
-          this.lastStageSnap = this.stageChars.stepSimulation(p1Cmd, p2Cmd, this.onlineSimTime, fixedDt);
+          this.lastStageSnap = this.stageChars.stepSimulation(
+            p1Cmd,
+            p2Cmd,
+            this.onlineSimTime,
+            fixedDt,
+            !this.introActive && this.countdownTimer <= 0,
+          );
           if (this.network.role === 'host' && tick % 2 === 0) {
             this.network.sendHostSnapshot(
               this.stageChars.getSnapshot(
@@ -1474,7 +1480,7 @@ export class ArenaApp {
       }
     }
     if (this.lastStageSnap) {
-      this.combatHud.update(this.lastStageSnap.p1Combat, this.lastStageSnap.p2Combat);
+      this.combatHud.update(this.lastStageSnap.p1Combat, this.lastStageSnap.p2Combat, this.stageChars.combat.elapsedSeconds);
     }
     if (this.touchControls) {
       const c = this.localPlayer === 'p2' ? this.stageChars.combat.p2 : this.stageChars.combat.p1;

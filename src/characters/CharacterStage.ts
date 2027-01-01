@@ -245,6 +245,7 @@ export class CharacterStage {
     p2Cmd: PlayerInputCommand,
     time: number,
     dt: number,
+    roundActive = true,
   ): CharacterStageSnapshot {
     // Dispatch moves strictly by EACH player's actual archetype (supports mirror matches & Brute on P1!)
     const dispatch = (
@@ -338,7 +339,7 @@ export class CharacterStage {
       this.p1.root.position.set(sep.a.x, y, sep.a.z);
       this.p2.root.position.set(sep.b.x, y, sep.b.z);
     }
-    this.combat.update(dt, this.p1, this.p2);
+    this.combat.update(dt, this.p1, this.p2, roundActive);
 
     this.lastP1Snap = p1Snap;
     this.lastP2Snap = p2Snap;
@@ -474,6 +475,7 @@ export class CharacterStage {
 
   /** Smoothly apply an authoritative host snapshot on the guest client. */
   applyRemoteSnapshot(snapshot: MatchSimSnapshot, dt: number): void {
+    this.combat.elapsedSeconds = snapshot.elapsed;
     // Always tick pooled VFX AND EarthshatterVfx on the guest so EVERY move animates cleanly!
     const earthHand = (this.lastGuestEarthOwner === 'p2' ? this.p2 : this.p1).sockets.handR;
     this.combat.earthVfx.update(dt, earthHand);

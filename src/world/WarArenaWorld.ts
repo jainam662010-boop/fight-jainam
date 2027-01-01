@@ -378,10 +378,10 @@ export class WarArenaWorld {
     this.scene.add(this.root);
 
     // Lighting rig: bright golden-hour / twilight key + strong sky bounce + cool rim so fighters read clearly!
-    const hemi = new HemisphereLight('#d6e6ff', '#8a6c54', 1.65);
+    const hemi = new HemisphereLight('#d6e6ff', '#8a6c54', 0.82);
     this.scene.add(hemi);
 
-    this.sun = new DirectionalLight('#ffe4bc', 3.4);
+    this.sun = new DirectionalLight('#ffe4bc', 1.7);
     this.sun.position.set(16, 28, 18);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1024, 1024);
@@ -396,7 +396,7 @@ export class WarArenaWorld {
     this.sun.shadow.radius = 3.0;
     this.scene.add(this.sun);
 
-    const rim = new DirectionalLight('#9dc6ff', 1.65);
+    const rim = new DirectionalLight('#9dc6ff', 0.82);
     rim.position.set(-18, 16, -20);
     this.scene.add(rim);
 

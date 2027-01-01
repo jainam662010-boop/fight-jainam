@@ -106,6 +106,7 @@ export class CombatSystem {
   readonly p1: FighterStats;
   readonly p2: FighterStats;
   koWinner: 'p1' | 'p2' | null = null;
+  elapsedSeconds = 0;
   p1Archetype: 'paladin' | 'silva' | 'brute' = 'paladin';
   p2Archetype: 'paladin' | 'silva' | 'brute' = 'brute';
   onWindup: ((event: { kind: 'earthshatter' | 'bolt' | 'ankh'; x: number; y: number; z: number }) => void) | null = null;
@@ -295,6 +296,7 @@ export class CombatSystem {
     Object.assign(this.p1, this.makeStats());
     Object.assign(this.p2, this.makeStats());
     this.koWinner = null;
+    this.elapsedSeconds = 0;
     this.p1QuickSlashCd = 0;
     this.p2QuickSlashCd = 0;
     this.p1PowerCd = 0;
@@ -561,9 +563,14 @@ export class CombatSystem {
       this.setBanner(target, 'DODGED!');
       return;
     }
-    target.hp = Math.max(0, target.hp - amount);
+    const damageLimit = this.elapsedSeconds < COMBAT_TIMINGS.minimumRoundSeconds
+      ? Math.max(0, target.hp - 1)
+      : target.hp;
+    const appliedDamage = Math.min(amount, damageLimit);
+    target.hp = Math.max(0, target.hp - appliedDamage);
     target.hitFlashTimer = 0.22;
-    this.setBanner(target, target.hp <= 0 ? 'K.O.!' : label);
+    const minimumRoundActive = this.elapsedSeconds < COMBAT_TIMINGS.minimumRoundSeconds;
+    this.setBanner(target, target.hp <= 0 ? 'K.O.!' : appliedDamage < amount && minimumRoundActive ? 'FINAL BLOW AT 1:00' : label);
     if (target.hp <= 0 && targetId && attackerId) {
       this.koWinner = attackerId;
       targetRig?.playDeath();
@@ -574,8 +581,9 @@ export class CombatSystem {
     }
   }
 
-  update(delta: number, p1Rig: CharacterRig, p2Rig: CharacterRig): void {
+  update(delta: number, p1Rig: CharacterRig, p2Rig: CharacterRig, roundActive = true): void {
     const dt = Math.min(delta, 0.1);
+    if (roundActive) this.elapsedSeconds += dt;
     const earthTelegraph = this.telegraphs.find((t) => t.kind === 'earthshatter');
     const earthHand = (earthTelegraph?.owner === 'p2' ? p2Rig : p1Rig).sockets.handR;
     this.earthVfx.update(dt, earthHand);
