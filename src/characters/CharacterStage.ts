@@ -89,6 +89,14 @@ export class CharacterStage {
     this.resetPositions();
   }
 
+  /** Load only the currently visible fighter (used at boot so unseen models are never fetched/parsed early). */
+  async loadVisibleModel(slot: 'p1' | 'p2'): Promise<void> {
+    const path = CharacterStage.modelPathFor(slot === 'p1' ? this.combat.p1Archetype : this.p2Archetype);
+    const rig = slot === 'p1' ? this.p1 : this.p2;
+    if (rig.hasVisibleModelFor(path)) return;
+    await rig.swapModel(path);
+  }
+
   async loadModels(): Promise<void> {
     const expectedP1 = CharacterStage.modelPathFor(this.combat.p1Archetype);
     const expectedP2 = CharacterStage.modelPathFor(this.p2Archetype);

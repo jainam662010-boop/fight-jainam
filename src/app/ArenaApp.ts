@@ -65,7 +65,7 @@ export class ArenaApp {
   private readonly camera: ArenaCamera;
   private readonly smartCamera = new SmartArenaCamera();
   private readonly frostWorld: ArenaWorld;
-  private readonly warWorld: WarArenaWorld;
+  private warWorld: WarArenaWorld | null = null;
   private readonly stageChars: CharacterStage;
   private readonly cameraDebugForward = new Vector3();
   private readonly input = new InputManager();
@@ -126,7 +126,7 @@ export class ArenaApp {
   private activeMap: MapId = 'frostspire';
   private sceneTime = 0;
   private introElapsed = 0;
-  private readonly introDuration = 3.2;
+  private readonly introDuration = 2.2;
   private introActive = true;
   private orbitYaw = 0;
   private orbitPitch = 0.34;
@@ -191,7 +191,6 @@ export class ArenaApp {
     rendererHost: RendererHost,
     camera: ArenaCamera,
     frostWorld: ArenaWorld,
-    warWorld: WarArenaWorld,
     stageChars: CharacterStage,
     assetReport: AssetLoadReport,
     reducedMotion: boolean,
@@ -201,7 +200,6 @@ export class ArenaApp {
     this.rendererHost = rendererHost;
     this.camera = camera;
     this.frostWorld = frostWorld;
-    this.warWorld = warWorld;
     this.stageChars = stageChars;
     this.reducedMotion = reducedMotion;
 
@@ -850,7 +848,7 @@ export class ArenaApp {
       await this.stageChars.loadModels();
       if (this.charSelect !== select || !this.selectLocalLocked || (this.selectOnline && !this.selectRemoteLocked)) return;
       if (!this.stageChars.modelsReady) throw new Error('Both selected fighter models are not visible yet.');
-      this.rendererHost.renderer.compile(this.activeMap === 'frostspire' ? this.frostWorld.scene : this.warWorld.scene, this.camera.camera);
+      this.rendererHost.renderer.compile(this.activeScene(), this.camera.camera);
       if (this.selectOnline) this.network.sendReady();
       this.closeCharacterSelect(true);
     } catch (error) {
@@ -937,7 +935,7 @@ export class ArenaApp {
     const load = this.stageChars.loadModels();
     this.modelLoadPromise = load;
     void load.then(() => {
-      this.rendererHost.renderer.compile(this.activeMap === 'frostspire' ? this.frostWorld.scene : this.warWorld.scene, this.camera.camera);
+      this.rendererHost.renderer.compile(this.activeScene(), this.camera.camera);
       this.charSelect?.setLoadProgress(1, 'Fighters ready!');
       this.modelLoadPromise = null;
       if (this.selectOnline) this.network.sendReady();
@@ -1127,22 +1125,33 @@ export class ArenaApp {
     const rendererHost = new RendererHost(elements.canvas, { antialias });
     const camera = new ArenaCamera(readAspect(elements.stage));
 
-    setBootStatus(elements.bootStatus, 'Raising both arenas…');
+    setBootStatus(elements.bootStatus, 'Raising Frostspire Pass…');
     await afterPaint();
 
     const assetReport = await new GlbAssetLoader().loadAll();
 
-    setBootStatus(elements.bootStatus, 'Preparing characters…');
+    setBootStatus(elements.bootStatus, 'Preparing fighter…');
     await afterPaint();
 
     const frostWorld = new ArenaWorld(rendererHost, camera, assetReport.assets);
-    const warWorld = new WarArenaWorld();
-    // Share the baked PMREM environment map so metallic armor never reflects pitch black on Sundered Sanctum!
-    warWorld.scene.environment = frostWorld.scene.environment;
-    warWorld.scene.environmentIntensity = Math.max(0.75, initialPreset.envIntensity);
+    // Sundered Sanctum (WarArenaWorld) is lazy-created on demand when actually selected!
     const stageChars = new CharacterStage(ARENA_MAPS.frostspire);
 
-    return new ArenaApp(elements, quality, rendererHost, camera, frostWorld, warWorld, stageChars, assetReport, reducedMotion);
+    return new ArenaApp(elements, quality, rendererHost, camera, frostWorld, stageChars, assetReport, reducedMotion);
+  }
+
+  private getOrCreateWarWorld(): WarArenaWorld {
+    if (!this.warWorld) {
+      this.warWorld = new WarArenaWorld();
+      this.warWorld.scene.environment = this.frostWorld.scene.environment;
+      this.warWorld.scene.environmentIntensity = Math.max(0.72, this.quality.preset.envIntensity);
+      this.warWorld.applyQuality(this.quality.preset);
+    }
+    return this.warWorld;
+  }
+
+  private activeScene() {
+    return this.activeMap === 'frostspire' ? this.frostWorld.scene : this.getOrCreateWarWorld().scene;
   }
 
   start(): void {
@@ -1156,15 +1165,15 @@ export class ArenaApp {
       this.hud.setModelStatus('WebGL restored!');
       this.applyViewport(true);
     });
-    this.modelLoadPromise = this.stageChars.loadModels();
+    // Only load the single fighter visible on the lobby screen! Opponent loads on Character Select / Play.
+    const visibleSlot: 'p1' | 'p2' = this.localPlayer === 'p2' ? 'p2' : 'p1';
+    this.modelLoadPromise = this.stageChars.loadVisibleModel(visibleSlot);
     void this.modelLoadPromise.then(() => {
-      // Precompile shaders BEFORE first attack press to eliminate first-use stutter!
-      const activeScene = this.activeMap === 'frostspire' ? this.frostWorld.scene : this.warWorld.scene;
-      this.rendererHost.renderer.compile(activeScene, this.camera.camera);
-      const a1 = this.stageChars.p1.audit;
-      this.hud.setModelStatus(`Both fighters ready (${a1.boneCount} bones, ${a1.clipNames.length} clips)`);
-      this.dev.updateAudit(a1);
-      if (this.stageChars.modelsReady) this.modelLoadPromise = null;
+      this.rendererHost.renderer.compile(this.activeScene(), this.camera.camera);
+      const a = (visibleSlot === 'p1' ? this.stageChars.p1 : this.stageChars.p2).audit;
+      this.hud.setModelStatus(`Lobby fighter ready (${a.boneCount} bones, ${a.clipNames.length} clips)`);
+      this.dev.updateAudit(a);
+      this.modelLoadPromise = null;
     }).catch((error: unknown) => {
       this.modelLoadPromise = null;
       console.error('[Frostspire] Initial fighter model load failed; match start will retry.', error);
@@ -1179,7 +1188,7 @@ export class ArenaApp {
     this.orbitYaw = 0;
     this.input.setCameraYaw(this.smartCamera.baseYaw);
     this.smartCamera.reset();
-    const targetScene = mapId === 'frostspire' ? this.frostWorld.scene : this.warWorld.scene;
+    const targetScene = this.activeScene();
     targetScene.add(this.stageChars.group);
     this.bursts.setScene(targetScene);
     this.stageChars.setArena(ARENA_MAPS[mapId]);
@@ -1222,7 +1231,7 @@ export class ArenaApp {
     this.hud.dispose();
     this.stageChars.dispose();
     this.frostWorld.dispose();
-    this.warWorld.dispose();
+    this.warWorld?.dispose();
     this.camera.dispose();
     this.rendererHost.dispose();
     if (window.__arenaDebug === this.debug) delete window.__arenaDebug;
@@ -1268,8 +1277,10 @@ export class ArenaApp {
 
   private applyPreset(preset: QualityPreset): void {
     this.frostWorld.applyQuality(preset);
-    this.warWorld.applyQuality(preset);
-    this.warWorld.scene.environmentIntensity = Math.max(0.72, preset.envIntensity);
+    if (this.warWorld) {
+      this.warWorld.applyQuality(preset);
+      this.warWorld.scene.environmentIntensity = Math.max(0.72, preset.envIntensity);
+    }
     this.rendererHost.postFX.setEnabled(preset.level !== 'low');
     this.hud.setQuality(preset);
     this.menu.setQuality(preset.level);
@@ -1356,7 +1367,7 @@ export class ArenaApp {
     this.sceneTime += visualDt;
     if (!this.reducedMotion) {
       if (this.activeMap === 'frostspire') this.frostWorld.update(this.sceneTime, visualDt);
-      else this.warWorld.update(this.sceneTime, visualDt);
+      else this.warWorld?.update(this.sceneTime, visualDt);
     }
 
     // Sync camera yaw BEFORE sampling input so behind-player movement has zero 1-frame lag!
@@ -1544,15 +1555,22 @@ export class ArenaApp {
     } else if (this.introActive && !this.reducedMotion) {
       this.introElapsed = Math.min(this.introElapsed + delta, this.introDuration);
       const t = this.introElapsed / this.introDuration;
-      const p = this.stageChars.p2.root.position;
+      const p1 = this.stageChars.p1.root.position;
+      const p2 = this.stageChars.p2.root.position;
+      const mx = (p1.x + p2.x) * 0.5;
+      const my = (p1.y + p2.y) * 0.5;
+      const mz = (p1.z + p2.z) * 0.5;
       if (t < 0.88) {
-        const arc = t * 1.1;
+        const ease = 1 - Math.pow(1 - t / 0.88, 2);
+        const baseAz = this.activeMap === 'war-arena' ? Math.PI / 6 : 0;
+        const arc = baseAz + (this.localPlayer === 'p2' ? Math.PI : 0) + (1 - ease) * 0.55;
+        const dist = 16.5 - ease * 3.8;
         this.camera.camera.position.set(
-          p.x + Math.sin(arc) * 4.8,
-          p.y + 1.85 + t * 1.1,
-          p.z + Math.cos(arc) * 5.2 + t * 1.8,
+          mx + Math.sin(arc) * dist,
+          my + 3.8 - ease * 0.9,
+          mz + Math.cos(arc) * dist,
         );
-        this.camera.camera.lookAt(p.x, p.y + 1.35, p.z);
+        this.camera.camera.lookAt(mx, my + 1.45, mz);
       } else {
         this.introActive = false;
         this.hud.setIntroActive(false);
@@ -1587,7 +1605,7 @@ export class ArenaApp {
     }
 
     this.cameraFeel.apply(this.camera.camera, rawDelta);
-    const activeScene = this.activeMap === 'frostspire' ? this.frostWorld.scene : this.warWorld.scene;
+    const activeScene = this.activeScene();
     this.debug.characters = {
       p1Loaded: this.stageChars.p1.hasVisibleModel,
       p2Loaded: this.stageChars.p2.hasVisibleModel,

@@ -126,20 +126,26 @@ export class SmartArenaCamera {
       return;
     }
 
-    // Classic side arena camera (keeps both fighters framed from a distance).
+    // Side arena duel camera: frames both fighters inside the central ~62% of the screen
+    // so neither fighter is hidden behind touch buttons or clipped under the top Fight HUD.
     const midX = (p1Pos.x + p2Pos.x) * 0.5;
     const midZ = (p1Pos.z + p2Pos.z) * 0.5;
     const separation = Math.hypot(p1Pos.x - p2Pos.x, p1Pos.z - p2Pos.z);
-    const targetFov = 45;
+    const isWidePhone = safeAspect > 1.9;
+    const targetFov = isWidePhone ? 46 : 44;
     const horizontalHalfTangent = Math.tan((targetFov * Math.PI) / 360) * safeAspect;
-    const span = separation + 2.4;
-    const fitDistance = span / Math.max(0.2, horizontalHalfTangent * 2) * 1.08;
-    const dist = Math.max(7.0, Math.min(mapId === 'war-arena' ? 22 : 24, fitDistance));
-    // Arena 2's floor is raised; aim relative to the fighters' ground height
-    // so their heads stay clear of the HUD in both desktop and wide-phone views.
-    const targetY = (p1Pos.y + p2Pos.y) * 0.5 + 1.2;
-    const height = targetY + Math.tan((12 * Math.PI) / 180) * dist;
-    const az = 0;
+    const margin = isWidePhone ? 8.8 : 5.6;
+    const span = separation + margin;
+    const fitDistance = span / Math.max(0.2, horizontalHalfTangent * 2);
+    const maxDist = mapId === 'war-arena' ? 22 : 25;
+    const dist = Math.max(10.8, Math.min(maxDist, fitDistance));
+
+    const avgY = (p1Pos.y + p2Pos.y) * 0.5;
+    const targetY = avgY + 1.05;
+    const height = avgY + Math.max(2.7, Math.tan((10.5 * Math.PI) / 180) * dist + 1.1);
+    // Align cleanly through open gaps between pillars on Sundered Sanctum; view from your own side.
+    const baseAz = mapId === 'war-arena' ? Math.PI / 6 : 0;
+    const az = baseAz + (this.localSide === 'p2' ? Math.PI : 0);
     this.smoothYaw(az, dt);
 
     this.desiredTarget.set(midX, targetY, midZ);
