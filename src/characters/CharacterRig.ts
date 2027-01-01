@@ -236,7 +236,9 @@ export class CharacterRig {
   readonly sockets: Readonly<Record<'handR' | 'handL' | 'back' | 'head', Group>>;
 
   private glbGroup: Group | null = null;
+  private mountedModelPath: string | null = null;
   private modelLoadGen = 0;
+  private pendingModelLoad: Promise<CharacterAudit> | null = null;
   private pendingSwapPath: string | null = null;
   private originalGlbGroup: Group | null = null;
   private showingOriginal = false;
@@ -414,12 +416,19 @@ export class CharacterRig {
     return this.auditState;
   }
 
+  get hasVisibleModel(): boolean {
+    return Boolean(this.glbGroup?.visible && this.glbGroup.parent === this.bodyPivot && this.auditState.loaded);
+  }
+
+  hasVisibleModelFor(modelPath: string): boolean {
+    return this.hasVisibleModel && this.mountedModelPath === modelPath;
+  }
+
   async swapModel(modelPath: string, baseUrl: string = import.meta.env.BASE_URL): Promise<CharacterAudit> {
-    // Prevent redundant double-swaps (e.g. onPreview + onLock both picking Silva Stone!)
-    // which previously disposed this.player and discarded the in-flight model.
-    if (this.spec.modelPath === modelPath && (this.glbGroup || this.pendingSwapPath === modelPath)) {
+    if (this.spec.modelPath === modelPath && this.hasVisibleModel) {
       return this.auditState;
     }
+    if (this.pendingSwapPath === modelPath && this.pendingModelLoad) return this.pendingModelLoad;
     const gen = ++this.modelLoadGen;
     this.pendingSwapPath = modelPath;
     this.actionState = null;
@@ -430,35 +439,26 @@ export class CharacterRig {
     this.powerTimer = 0;
     this.drawTargetState = null;
     this.forcedState = null;
-    if (this.skeletonHelper) {
-      this.skeletonHelper.parent?.remove(this.skeletonHelper);
-      this.skeletonHelper.dispose();
-      this.skeletonHelper = null;
-    }
-    if (this.glbGroup) {
-      this.bodyPivot.remove(this.glbGroup);
-      this.disposeObjectTree(this.glbGroup);
-      this.glbGroup = null;
-    }
-    this.player.dispose();
     const prevPath = this.spec.modelPath;
     (this.spec as { modelPath: string }).modelPath = modelPath;
+    const task = this.loadModel(baseUrl, gen);
+    this.pendingModelLoad = task;
     try {
-      const audit = await this.loadModel(baseUrl);
-      if (gen === this.modelLoadGen) this.pendingSwapPath = null;
-      if (gen !== this.modelLoadGen) {
-        return this.auditState;
-      }
-      return audit;
+      return await task;
     } catch (e) {
       if (gen === this.modelLoadGen) this.pendingSwapPath = null;
       (this.spec as { modelPath: string }).modelPath = prevPath;
       throw e;
+    } finally {
+      if (gen === this.modelLoadGen) {
+        this.pendingSwapPath = null;
+        this.pendingModelLoad = null;
+      }
     }
   }
 
-  async loadModel(baseUrl: string = import.meta.env.BASE_URL): Promise<CharacterAudit> {
-    const gen = ++this.modelLoadGen;
+  async loadModel(baseUrl: string = import.meta.env.BASE_URL, generation?: number): Promise<CharacterAudit> {
+    const gen = generation ?? ++this.modelLoadGen;
     const isFbx = this.spec.modelPath.toLowerCase().endsWith('.fbx');
     try {
       const url = resolveAssetUrl(this.spec.modelPath, baseUrl);
@@ -619,9 +619,12 @@ export class CharacterRig {
       }
       if (this.glbGroup) {
         this.bodyPivot.remove(this.glbGroup);
+        this.disposeObjectTree(this.glbGroup);
         this.glbGroup = null;
       }
+      this.player.dispose();
       this.glbGroup = model;
+      this.mountedModelPath = this.spec.modelPath;
       model.visible = true;
       this.bodyPivot.add(model);
 
@@ -666,7 +669,8 @@ export class CharacterRig {
         targetHeight: this.spec.targetHeight,
       };
     } catch (error) {
-      console.warn(`[Frostspire] Failed to load character GLB "${this.spec.id}".`, error);
+      console.error(`[Frostspire] Failed to load character GLB "${this.spec.id}" (${this.spec.modelPath}).`, error);
+      throw error;
     }
     return this.auditState;
   }

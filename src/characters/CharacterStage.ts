@@ -90,7 +90,25 @@ export class CharacterStage {
   }
 
   async loadModels(): Promise<void> {
-    await Promise.all([this.p1.loadModel(), this.p2.loadModel()]);
+    const expectedP1 = CharacterStage.modelPathFor(this.combat.p1Archetype);
+    const expectedP2 = CharacterStage.modelPathFor(this.p2Archetype);
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const results = await Promise.allSettled([
+        this.p1.hasVisibleModelFor(expectedP1) ? Promise.resolve(this.p1.audit) : this.p1.swapModel(expectedP1),
+        this.p2.hasVisibleModelFor(expectedP2) ? Promise.resolve(this.p2.audit) : this.p2.swapModel(expectedP2),
+      ]);
+      if (this.modelsReady) return;
+      lastError = results.find((result) => result.status === 'rejected')?.status === 'rejected'
+        ? (results.find((result) => result.status === 'rejected') as PromiseRejectedResult).reason
+        : new Error('Both fighter models did not mount visibly after loading.');
+    }
+    throw lastError instanceof Error ? lastError : new Error(String(lastError ?? 'Fighter models failed to load.'));
+  }
+
+  get modelsReady(): boolean {
+    return this.p1.hasVisibleModelFor(CharacterStage.modelPathFor(this.combat.p1Archetype)) &&
+      this.p2.hasVisibleModelFor(CharacterStage.modelPathFor(this.p2Archetype));
   }
 
   setArena(arena: ArenaDefinition): void {

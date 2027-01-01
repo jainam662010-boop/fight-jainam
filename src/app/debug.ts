@@ -43,6 +43,8 @@ export interface ArenaDebugState {
   options: OptionCountsDebug;
   framesRendered: number;
   renderer: { geometries: number; textures: number; programs: number };
+  characters: { p1Loaded: boolean; p2Loaded: boolean; bothReady: boolean };
+  matchResetCount: number;
   userAgent: string;
 }
 
@@ -96,6 +98,8 @@ export function createDebugState(initial: {
     },
     framesRendered: 0,
     renderer: { geometries: 0, textures: 0, programs: 0 },
+    characters: { p1Loaded: false, p2Loaded: false, bothReady: false },
+    matchResetCount: 0,
     userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
   };
 }
