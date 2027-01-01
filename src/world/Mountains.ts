@@ -318,7 +318,7 @@ export function buildMountains(materials: WorldMaterials): Group {
 
   for (const layer of MOUNTAIN_LAYERS) {
     const geometry = buildLayerGeometry(layer);
-    const mesh = new Mesh(geometry, materials.snow);
+    const mesh = new Mesh(geometry, materials.backdrop);
     mesh.name = `mountains-${layer.id}`;
     mesh.matrixAutoUpdate = false;
     mesh.castShadow = false;

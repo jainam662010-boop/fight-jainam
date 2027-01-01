@@ -5,7 +5,7 @@ export const PALETTE = {
   skyMid: '#6596c1',
   skyHorizon: '#c2daec',
   skyGlow: '#fff1dd',
-  fog: '#abc6dc',
+  fog: '#77838e',
 
   iceCore: '#c6e5f2',
   iceMid: '#9ecde2',

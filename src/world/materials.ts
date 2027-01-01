@@ -28,6 +28,7 @@ export interface WorldMaterials {
   iceEdge: MeshStandardMaterial;
   stone: MeshStandardMaterial;
   snow: MeshStandardMaterial;
+  backdrop: MeshStandardMaterial;
   crystal: MeshStandardMaterial;
   runeGlow: MeshBasicMaterial;
   contactShadow: MeshBasicMaterial;
@@ -77,13 +78,22 @@ export function createWorldMaterials(textures: WorldTextureSet): WorldMaterials 
 
   const snow = new MeshStandardMaterial({
     name: 'WindblownSnow',
-    color: new Color('#ffffff'),
+    color: new Color('#d5dce1'),
     bumpMap: textures.stone,
     bumpScale: 0.022,
     roughness: 0.94,
     metalness: 0,
     vertexColors: true,
-    envMapIntensity: 0.22,
+    envMapIntensity: 0.08,
+  });
+
+  const backdrop = new MeshStandardMaterial({
+    name: 'DistantSlate',
+    color: new Color('#71808b'),
+    roughness: 0.98,
+    metalness: 0,
+    vertexColors: true,
+    envMapIntensity: 0.08,
   });
 
   const ice = new MeshPhysicalMaterial({
@@ -96,12 +106,12 @@ export function createWorldMaterials(textures: WorldTextureSet): WorldMaterials 
     bumpScale: 0.072,
     metalness: 0.04,
     ior: 1.31,
-    clearcoat: 0.9,
-    clearcoatRoughness: 0.1,
-    sheen: 0.45,
+    clearcoat: 0.16,
+    clearcoatRoughness: 0.68,
+    sheen: 0.08,
     sheenColor: new Color('#a6e5ff'),
-    sheenRoughness: 0.34,
-    envMapIntensity: 0.96,
+    sheenRoughness: 0.72,
+    envMapIntensity: 0.2,
   });
 
   const iceEdge = new MeshStandardMaterial({
@@ -196,6 +206,7 @@ export function createWorldMaterials(textures: WorldTextureSet): WorldMaterials 
     iceEdge,
     stone,
     snow,
+    backdrop,
     crystal,
     runeGlow,
     contactShadow,

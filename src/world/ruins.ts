@@ -160,12 +160,12 @@ export function buildRuins(materials: WorldMaterials, glbAssets: GlbAssetMap): R
     y: groundY(-11.6, -13.2, 0.14),
     z: -13.2,
     rotY: 0.24,
-    cols: 6,
-    rows: 3,
+    cols: 4,
+    rows: 2,
     blockWidth: 0.96,
     blockHeight: 0.56,
     depth: 0.86,
-    heights: [1, 2, 3, 2, 2, 1],
+    heights: [1, 2, 2, 1],
     seed: 0x44a1,
   });
 
@@ -174,26 +174,22 @@ export function buildRuins(materials: WorldMaterials, glbAssets: GlbAssetMap): R
     y: groundY(12.8, -15.9, 0.14),
     z: -15.9,
     rotY: -0.12,
-    cols: 7,
-    rows: 3,
+    cols: 4,
+    rows: 2,
     blockWidth: 0.95,
     blockHeight: 0.54,
     depth: 0.85,
-    heights: [2, 1, 3, 2, 0, 1, 2],
+    heights: [2, 1, 2, 1],
     seed: 0x51b2,
   });
 
   placeColumnRuin(batch, { x: 8.0, y: groundY(8.0, -12.8, 0.14), z: -12.8, rotY: 0.1, height: 4.8, radius: 0.62, seed: 0x311, intact: true });
-  placeColumnRuin(batch, { x: 10.5, y: groundY(10.5, -13.5, 0.14), z: -13.5, rotY: -0.2, height: 3.15, radius: 0.58, seed: 0x312, intact: false });
   placeColumnRuin(batch, { x: 13.0, y: groundY(13.0, -13.1, 0.14), z: -13.1, rotY: 0.3, height: 4.4, radius: 0.6, seed: 0x313, intact: true });
-  placeColumnRuin(batch, { x: 15.4, y: groundY(15.4, -14.0, 0.14), z: -14.0, rotY: 0.5, height: 1.9, radius: 0.57, seed: 0x314, intact: false });
   placeColumnRuin(batch, { x: -13.4, y: groundY(-13.4, -12.1, 0.14), z: -12.1, rotY: -0.3, height: 2.75, radius: 0.6, seed: 0x315, intact: false });
 
   // --- Foreground framing piers (outside the future playable ellipse) ------
   addSinglePier(batch, -9.55, 7.85, 0.22, 5.5, 1.2, 1.34, 0x77a1, 2);
   addSinglePier(batch, 9.55, 7.9, -0.2, 3.55, 1.16, 1.3, 0x77b2, 2);
-  addSinglePier(batch, 9.35, 9.85, 0.36, 1.55, 1.02, 1.2, 0x77c3, 1);
-  addSinglePier(batch, -8.7, 10.55, -0.3, 1.3, 1.0, 1.14, 0x77d4, 1);
 
   // --- Assemble merged meshes ----------------------------------------------
   const group = new Group();

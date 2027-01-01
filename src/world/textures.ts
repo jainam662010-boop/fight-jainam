@@ -83,14 +83,14 @@ export function createSkyTexture(): CanvasTexture {
   const { canvas, ctx } = createCanvas(width, height);
 
   const sky = ctx.createLinearGradient(0, 0, 0, height);
-  sky.addColorStop(0, '#1f4472');
-  sky.addColorStop(0.18, '#356897');
-  sky.addColorStop(0.34, '#6c9bc3');
-  sky.addColorStop(0.44, '#aecde3');
-  sky.addColorStop(0.495, '#d9eaf5');
-  sky.addColorStop(0.54, '#e7f1f8');
-  sky.addColorStop(0.64, '#b9d2e4');
-  sky.addColorStop(1, '#7394b2');
+  sky.addColorStop(0, '#202e3b');
+  sky.addColorStop(0.18, '#354754');
+  sky.addColorStop(0.34, '#566772');
+  sky.addColorStop(0.44, '#68757e');
+  sky.addColorStop(0.495, '#77838b');
+  sky.addColorStop(0.54, '#828d94');
+  sky.addColorStop(0.64, '#727f88');
+  sky.addColorStop(1, '#596873');
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, width, height);
 
@@ -98,10 +98,10 @@ export function createSkyTexture(): CanvasTexture {
   const glowX = width * 0.7;
   const glowY = height * 0.455;
   const glow = ctx.createRadialGradient(glowX, glowY, 0, glowX, glowY, height * 0.5);
-  glow.addColorStop(0, 'rgba(255, 247, 231, 0.98)');
-  glow.addColorStop(0.07, 'rgba(255, 242, 221, 0.82)');
-  glow.addColorStop(0.22, 'rgba(255, 234, 212, 0.3)');
-  glow.addColorStop(0.55, 'rgba(255, 233, 218, 0.08)');
+  glow.addColorStop(0, 'rgba(210, 213, 211, 0.32)');
+  glow.addColorStop(0.07, 'rgba(190, 197, 198, 0.24)');
+  glow.addColorStop(0.22, 'rgba(164, 177, 185, 0.12)');
+  glow.addColorStop(0.55, 'rgba(150, 166, 178, 0.04)');
   glow.addColorStop(1, 'rgba(255, 233, 218, 0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, width, height);

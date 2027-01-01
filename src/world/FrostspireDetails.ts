@@ -198,8 +198,6 @@ export function buildFrostspireDetails(materials: WorldMaterials): FrostspireDet
   const brazierPositions: Array<{ x: number; z: number; light: boolean }> = [
     { x: -11.6, z: -8.6, light: true },
     { x: 11.4, z: -8.8, light: true },
-    { x: -10.8, z: 5.4, light: false },
-    { x: 10.8, z: 5.5, light: false },
   ];
 
   brazierPositions.forEach((pos, idx) => {
@@ -249,8 +247,6 @@ export function buildFrostspireDetails(materials: WorldMaterials): FrostspireDet
   const clusters: Array<{ x: number; z: number; scale: number; rotY: number }> = [
     { x: -16.8, z: -13.4, scale: 1.5, rotY: 0.3 },
     { x: 17.6, z: -13.0, scale: 1.6, rotY: -0.5 },
-    { x: -20.5, z: -4.8, scale: 1.35, rotY: 0.8 },
-    { x: 20.2, z: -5.4, scale: 1.4, rotY: -0.9 },
   ];
 
   clusters.forEach((c) => {
@@ -299,8 +295,6 @@ export function buildFrostspireDetails(materials: WorldMaterials): FrostspireDet
   const bannerSpots = [
     { x: -13.6, z: -6.2, rotY: 0.42 },
     { x: 13.6, z: -6.2, rotY: -0.42 },
-    { x: -13.2, z: 3.8, rotY: 0.72 },
-    { x: 13.2, z: 3.8, rotY: -0.72 },
   ];
   bannerSpots.forEach((spot, idx) => {
     const bg = new Group();
@@ -326,7 +320,7 @@ export function buildFrostspireDetails(materials: WorldMaterials): FrostspireDet
   });
 
   // 5. Instanced perimeter rubble stones & frost chips (single draw call, clear fighting circle)
-  const rubbleCount = 28;
+  const rubbleCount = 14;
   const rubbleGeo = new DodecahedronGeometry(0.45, 0);
   ownedGeometries.push(rubbleGeo);
   const rubbleMesh = new InstancedMesh(rubbleGeo, brazierStoneMat, rubbleCount);

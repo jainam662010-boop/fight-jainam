@@ -313,8 +313,9 @@ export class ArenaVisualFX {
     this.crystals.forEach((c) => {
       c.castShadow = preset.shadows.enabled;
     });
-    const refSize = preset.level === 'high' ? 512 : preset.level === 'medium' ? 384 : 0;
-    this.ensureReflector(refSize);
+    // The ice pass looked like a mirror at gameplay angles. Keep the textured
+    // PBR surface and its soft glints, but omit the full-scene planar pass.
+    this.ensureReflector(0);
   }
 
   update(time: number): void {

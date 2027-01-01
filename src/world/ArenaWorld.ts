@@ -90,6 +90,7 @@ export class ArenaWorld {
       root.name = 'frostspire-blender-v2';
       root.traverse((obj) => {
         if (obj instanceof Mesh) {
+          if (/GateRunes|RuinsAndGate|SnowDriftsAndCaps/i.test(obj.name)) obj.visible = false;
           obj.castShadow = !/Mountains|Cliffs/i.test(obj.name);
           obj.receiveShadow = true;
         }
@@ -177,6 +178,7 @@ export class ArenaWorld {
       this.materials.iceEdge,
       this.materials.stone,
       this.materials.snow,
+      this.materials.backdrop,
       this.materials.crystal,
       this.materials.runeGlow,
       this.materials.contactShadow,

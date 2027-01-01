@@ -25,7 +25,7 @@ export class Atmosphere {
 
     this.group.add(this.skyDome, this.mist.group, this.snowfall.points);
 
-    this.fog = new Fog(new Color(PALETTE.fog), 62, 410);
+    this.fog = new Fog(new Color(PALETTE.fog), 26, 160);
     scene.fog = this.fog;
     scene.background = new Color(PALETTE.fog);
     scene.add(this.group);
